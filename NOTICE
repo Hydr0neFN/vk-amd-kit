@@ -1,0 +1,6 @@
+vk-amd-kit
+Copyright 2026 the vk-amd-kit contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Patches in patches/ are derived from llama.cpp / ggml and are under the MIT license of that project.

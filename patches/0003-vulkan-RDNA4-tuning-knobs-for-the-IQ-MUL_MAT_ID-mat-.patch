@@ -1,0 +1,473 @@
+From e847bf2ad266df8c368c164a151d83853e2f3e31 Mon Sep 17 00:00:00 2001
+From: Hydr0neFN <99204906+Hydr0neFN@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:36:49 +0100
+Subject: [PATCH 3/4] vulkan: RDNA4 tuning knobs for the IQ MUL_MAT_ID mat-vec
+ + cold-weight perf cases
+
+GGML_VK_RDNA4_IQ="rows=..,wave=..,grid=..,rg=.." (each key with an optional _<type>
+suffix) sets the rows per workgroup, wave32, grid-stride and row-group layout of the
+iq2_xxs/iq2_xs/iq2_s/iq3_xxs MUL_MAT_ID mat-vec pipelines on AMD RDNA4 only; unset
+keeps the stock settings. test-backend-ops: k=512/2048 IQ MUL_MAT_ID eval cases and
+MUL_MAT_ID_COLD perf cases (cold weights, device time via GGML_VK_PERF_LOGGER).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-vulkan/ggml-vulkan.cpp          | 47 ++++++++++-
+ .../vulkan-shaders/mul_mat_vec_base.glsl      |  3 +
+ .../vulkan-shaders/mul_mat_vec_iq2_s.comp     | 20 +++--
+ .../vulkan-shaders/mul_mat_vec_iq2_xs.comp    | 22 +++--
+ .../vulkan-shaders/mul_mat_vec_iq2_xxs.comp   | 23 ++++--
+ .../vulkan-shaders/mul_mat_vec_iq3_xxs.comp   | 22 +++--
+ tests/test-backend-ops.cpp                    | 82 ++++++++++++++++++-
+ 7 files changed, 190 insertions(+), 29 deletions(-)
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 157eec4a8..82c1472e5 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -3919,10 +3919,49 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_TQ2_0], "mul_mat_vec_id_tq2_0_f32",     arr_dmmv_id_tq2_0_f32_f32_len[reduc16],   arr_dmmv_id_tq2_0_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_kq, 1, 1}, {wg_size_subgroup16, rm_kq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ1_S],   "mul_mat_vec_id_iq1_s_f32",   arr_dmmv_id_iq1_s_f32_f32_len[reduc16],   arr_dmmv_id_iq1_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ1_M],   "mul_mat_vec_id_iq1_m_f32",   arr_dmmv_id_iq1_m_f32_f32_len[reduc16],   arr_dmmv_id_iq1_m_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XXS], "mul_mat_vec_id_iq2_xxs_f32", arr_dmmv_id_iq2_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq2_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XS],  "mul_mat_vec_id_iq2_xs_f32",  arr_dmmv_id_iq2_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq2_xs_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_S],   "mul_mat_vec_id_iq2_s_f32",   arr_dmmv_id_iq2_s_f32_f32_len[reduc16],   arr_dmmv_id_iq2_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ3_XXS], "mul_mat_vec_id_iq3_xxs_f32", arr_dmmv_id_iq3_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq3_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
++        // RDNA4 tuning of the IQ MUL_MAT_ID mat-vec, other GPUs keep the stock settings.
++        // GGML_VK_RDNA4_IQ="rows=4,rows_iq2_xs=8,wave=32,grid=1,rg=1": keys rows, wave, grid, rg, each with an optional _<type> suffix.
++        struct {
++            bool on = false;
++            bool wave32_ok = false;
++            uint32_t subgroup_size16 = 0;
++            uint32_t rm_iq = 0;
++            std::string cfg;
++            uint32_t get(const std::string & type, const std::string & key, uint32_t def) const {
++                uint32_t v = def;
++                if (!on) {
++                    return v;
++                }
++                for (const std::string & k : { key, key + "_" + type }) {
++                    const std::string c = "," + cfg + ",";
++                    const size_t p = c.find("," + k + "=");
++                    if (p != std::string::npos) {
++                        v = (uint32_t) atoi(c.c_str() + p + k.size() + 2);
++                    }
++                }
++                return v;
++            }
++            bool wave32(const std::string & type) const { return on && wave32_ok && get(type, "wave", 0) == 32; }
++            std::array<uint32_t, 3> denoms(const std::string & type) const { return { get(type, "rows", rm_iq), 1, 1 }; }
++            std::vector<uint32_t> spec(const std::string & type, uint32_t wg) const {
++                if (wave32(type)) {
++                    wg = wg / subgroup_size16 * 32;
++                }
++                return { wg, get(type, "rows", rm_iq), 1, get(type, "grid", 0), get(type, "rg", 0) };
++            }
++            uint32_t subgroup(const std::string & type, uint32_t def) const { return wave32(type) ? 32u : def; }
++        } iq_id;
++        if (device->vendor_id == VK_VENDOR_ID_AMD && device->architecture == AMD_RDNA4 && getenv("GGML_VK_RDNA4_IQ") != nullptr) {
++            iq_id.on = true;
++            iq_id.cfg = getenv("GGML_VK_RDNA4_IQ");
++            iq_id.wave32_ok = use_subgroups16 && device->subgroup_min_size <= 32 && device->subgroup_max_size >= 32;
++        }
++        iq_id.subgroup_size16 = subgroup_size16;
++        iq_id.rm_iq = rm_iq;
++        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XXS], "mul_mat_vec_id_iq2_xxs_f32", arr_dmmv_id_iq2_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq2_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_xxs"), iq_id.spec("iq2_xxs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_xxs", force_subgroup_size16));
++        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XS],  "mul_mat_vec_id_iq2_xs_f32",  arr_dmmv_id_iq2_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq2_xs_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_xs"), iq_id.spec("iq2_xs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_xs", force_subgroup_size16));
++        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_S],   "mul_mat_vec_id_iq2_s_f32",   arr_dmmv_id_iq2_s_f32_f32_len[reduc16],   arr_dmmv_id_iq2_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_s"), iq_id.spec("iq2_s", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_s", force_subgroup_size16));
++        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ3_XXS], "mul_mat_vec_id_iq3_xxs_f32", arr_dmmv_id_iq3_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq3_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq3_xxs"), iq_id.spec("iq3_xxs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq3_xxs", force_subgroup_size16));
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ3_S],   "mul_mat_vec_id_iq3_s_f32",   arr_dmmv_id_iq3_s_f32_f32_len[reduc16],   arr_dmmv_id_iq3_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ4_XS],  "mul_mat_vec_id_iq4_xs_f32",  arr_dmmv_id_iq4_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq4_xs_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ4_NL],  "mul_mat_vec_id_iq4_nl_f32",  arr_dmmv_id_iq4_nl_f32_f32_len[reduc16],  arr_dmmv_id_iq4_nl_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
+index 7f784019c..629f3a905 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
+@@ -100,6 +100,9 @@ void get_offsets(out uint a_offset, out uint b_offset, out uint d_offset) {
+ layout (constant_id = 0) const uint BLOCK_SIZE = 32;
+ layout (constant_id = 1) const uint NUM_ROWS = 1;
+ layout (constant_id = 2) const uint NUM_COLS = 1;
++// Used by the IQ2/IQ3 MUL_MAT_ID shaders, set per pipeline, the default is the stock path.
++layout (constant_id = 3) const bool IQ_GRID_DIRECT = false;  // read the grid from the storage buffer, no LDS copy
++layout (constant_id = 4) const bool IQ_ROW_GROUPS = false;   // spend idle block lanes on more rows when K is short
+ 
+ #ifdef MUL_MAT_ID
+ #define WEIGHT_SCALE_INDEX(row) (((p.fusion_flags & MAT_VEC_FUSION_FLAGS_WEIGHT_SCALE_2D) != 0) ? (expert_id * p.stride_d + (row)) : (((p.fusion_flags & MAT_VEC_FUSION_FLAGS_WEIGHT_SCALE_VEC) != 0) ? expert_id : 0u))
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
+index b4f6d1d6b..223db6aca 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
+@@ -7,7 +7,7 @@ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+ FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+ 
+-void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows) {
++void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride) {
+     const uint y_idx = i * QUANT_K + 16 * itid;
+     const uint nibble_shift = 4 * (itid & 1);
+     const uint ib32 = itid / 2; // 0..7
+@@ -24,7 +24,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+         [[unroll]] for (uint l = 0; l < 2; ++l) {
+             const uint8_t sign = sign16[l];
+             const uint qs = qs16[l] | ((qh << (8 - nibble_shift - 2 * l)) & 0x300);
+-            const uvec2 grid = iq2s_grid[qs];
++            const uvec2 grid = IQ_GRID_DIRECT ? iq_grid[IQ2S_GRID_OFFSET / 8 + qs] : iq2s_grid[qs];
+             const vec4 grid0 = vec4(unpack8(grid.x));
+             const vec4 grid1 = vec4(unpack8(grid.y));
+ 
+@@ -45,7 +45,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+                 temp[j][n] = fma(db, sum, temp[j][n]);
+             }
+         }
+-        ibi += num_blocks_per_row;
++        ibi += num_blocks_per_row * row_stride;
+     }
+ }
+ 
+@@ -67,8 +67,16 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+         }
+     }
+ 
++    const uint row_groups = IQ_ROW_GROUPS ? mmv_row_groups(num_blocks_per_row, blocks_per_wg, num_rows) : 1;
++    if (row_groups > 1) {
++        const uint rs = ix / num_blocks_per_row;
++        calc_superblock(a_offset, b_offset, itid, ix % num_blocks_per_row, num_blocks_per_row, first_row + rs, NUM_ROWS / row_groups, row_groups);
++        reduce_result_row_groups(temp, row_groups, rs, d_offset, first_row, tid);
++        return;
++    }
++
+     [[unroll]] for (uint i = ix; i < num_blocks_per_row; i += blocks_per_wg)
+-        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows);
++        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows, 1);
+ 
+     reduce_result(temp, d_offset, first_row, num_rows, tid);
+ }
+@@ -76,7 +84,9 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+ void main() {
+     const uint first_row = NUM_ROWS * (gl_WorkGroupID.x + gl_NumWorkGroups.x * gl_WorkGroupID.z);
+ 
+-    init_iq_shmem(gl_WorkGroupSize);
++    if (!IQ_GRID_DIRECT) {
++        init_iq_shmem(gl_WorkGroupSize);
++    }
+ 
+     // do NUM_ROWS at a time, unless there aren't enough remaining rows
+     if (first_row + NUM_ROWS <= p.stride_d) {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
+index d8dafe5f7..123ae5e93 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
+@@ -7,7 +7,7 @@ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+ FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+ 
+-void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows) {
++void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride) {
+     const uint y_idx = i * QUANT_K + 16 * itid;
+     const uint nibble_shift = 4 * (itid & 1);
+     const uint ib32 = itid / 2; // 0..7
+@@ -20,7 +20,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+         const uint scale = (scale_raw >> nibble_shift) & 0xF;
+         // Merge constant calculations d * (0.5 + scale) * 0.25 = d*0.125 + d*scale*0.25
+         db_vals[n] = d * (0.125f + float(scale) * 0.25f);
+-        ibi += num_blocks_per_row;
++        ibi += num_blocks_per_row * row_stride;
+     }
+     ibi = a_offset + first_row * num_blocks_per_row + i;
+     [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+@@ -31,7 +31,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+             const uint qs = data_a[ibi].qs[2 * itid + l];
+             sign_vals[l] = qs >> 9;
+             sign7_vals[l] = bitCount(sign_vals[l]);
+-            const uvec2 grid_data = iq2xs_grid[qs & 511];
++            const uvec2 grid_data = IQ_GRID_DIRECT ? iq_grid[IQ2XS_GRID_OFFSET / 8 + (qs & 511)] : iq2xs_grid[qs & 511];
+             grid0_vals[l] = vec4(unpack8(grid_data.x));
+             grid1_vals[l] = vec4(unpack8(grid_data.y));
+         }
+@@ -60,7 +60,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+             }
+             temp[j][n] = fma(FLOAT_TYPE(db_vals[n]), sum, temp[j][n]);
+         }
+-        ibi += num_blocks_per_row;
++        ibi += num_blocks_per_row * row_stride;
+     }
+ }
+ 
+@@ -82,8 +82,16 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+         }
+     }
+ 
++    const uint row_groups = IQ_ROW_GROUPS ? mmv_row_groups(num_blocks_per_row, blocks_per_wg, num_rows) : 1;
++    if (row_groups > 1) {
++        const uint rs = ix / num_blocks_per_row;
++        calc_superblock(a_offset, b_offset, itid, ix % num_blocks_per_row, num_blocks_per_row, first_row + rs, NUM_ROWS / row_groups, row_groups);
++        reduce_result_row_groups(temp, row_groups, rs, d_offset, first_row, tid);
++        return;
++    }
++
+     [[unroll]] for (uint i = ix; i < num_blocks_per_row; i += blocks_per_wg)
+-        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows);
++        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows, 1);
+ 
+     reduce_result(temp, d_offset, first_row, num_rows, tid);
+ }
+@@ -91,7 +99,9 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+ void main() {
+     const uint first_row = NUM_ROWS * (gl_WorkGroupID.x + gl_NumWorkGroups.x * gl_WorkGroupID.z);
+ 
+-    init_iq_shmem(gl_WorkGroupSize);
++    if (!IQ_GRID_DIRECT) {
++        init_iq_shmem(gl_WorkGroupSize);
++    }
+ 
+     // do NUM_ROWS at a time, unless there aren't enough remaining rows
+     if (first_row + NUM_ROWS <= p.stride_d) {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
+index f75dcf833..eccbebdc9 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
+@@ -7,7 +7,7 @@ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+ FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+ 
+-void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows) {
++void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride) {
+     const uint y_idx = i * QUANT_K + 16 * itid;
+     const uint ib32 = itid / 2; // 0..7
+ 
+@@ -22,8 +22,9 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+             const uint qs = data_a[ibi].qs[8 * ib32 + 2 * (itid & 1) + l];
+             const uint sign = bitfieldExtract(signscale, 7 * int(2 * (itid & 1) + l), 7);
+             const uint sign7 = bitCount(sign);
+-            const vec4 grid0 = vec4(unpack8(iq2xxs_grid[qs].x));
+-            const vec4 grid1 = vec4(unpack8(iq2xxs_grid[qs].y));
++            const uvec2 grid = IQ_GRID_DIRECT ? iq_grid[IQ2XXS_GRID_OFFSET / 8 + qs] : iq2xxs_grid[qs];
++            const vec4 grid0 = vec4(unpack8(grid.x));
++            const vec4 grid1 = vec4(unpack8(grid.y));
+ 
+             [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
+                 const vec4 b0 = vec4(data_b_v4[(j*p.batch_stride_b + b_offset + y_idx) / 4 + 2*l + 0]);
+@@ -42,7 +43,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+                 temp[j][n] = fma(db, sum, temp[j][n]);
+             }
+         }
+-        ibi += num_blocks_per_row;
++        ibi += num_blocks_per_row * row_stride;
+     }
+ }
+ 
+@@ -64,8 +65,16 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+         }
+     }
+ 
++    const uint row_groups = IQ_ROW_GROUPS ? mmv_row_groups(num_blocks_per_row, blocks_per_wg, num_rows) : 1;
++    if (row_groups > 1) {
++        const uint rs = ix / num_blocks_per_row;
++        calc_superblock(a_offset, b_offset, itid, ix % num_blocks_per_row, num_blocks_per_row, first_row + rs, NUM_ROWS / row_groups, row_groups);
++        reduce_result_row_groups(temp, row_groups, rs, d_offset, first_row, tid);
++        return;
++    }
++
+     [[unroll]] for (uint i = ix; i < num_blocks_per_row; i += blocks_per_wg)
+-        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows);
++        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows, 1);
+ 
+     reduce_result(temp, d_offset, first_row, num_rows, tid);
+ }
+@@ -73,7 +82,9 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+ void main() {
+     const uint first_row = NUM_ROWS * (gl_WorkGroupID.x + gl_NumWorkGroups.x * gl_WorkGroupID.z);
+ 
+-    init_iq_shmem(gl_WorkGroupSize);
++    if (!IQ_GRID_DIRECT) {
++        init_iq_shmem(gl_WorkGroupSize);
++    }
+ 
+     // do NUM_ROWS at a time, unless there aren't enough remaining rows
+     if (first_row + NUM_ROWS <= p.stride_d) {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
+index a88898109..7ee2e6994 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
+@@ -7,7 +7,7 @@ layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+ 
+ FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+ 
+-void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows) {
++void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride) {
+     const uint y_idx = i * QUANT_K + 16 * itid;
+     const uint ib32 = itid / 2; // 0..7
+ 
+@@ -23,8 +23,8 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+             const uint qs1 = data_a[ibi].qs[8 * ib32 + 4 * (itid & 1) + 2 * l + 1];
+             const uint sign = bitfieldExtract(signscale, 7 * int(2 * (itid & 1) + l), 7);
+             const uint sign7 = bitCount(sign);
+-            const vec4 grid0 = vec4(unpack8(iq3xxs_grid[qs0]));
+-            const vec4 grid1 = vec4(unpack8(iq3xxs_grid[qs1]));
++            const vec4 grid0 = vec4(unpack8(IQ_GRID_DIRECT ? iq_grid[IQ3XXS_GRID_OFFSET / 4 + qs0] : iq3xxs_grid[qs0]));
++            const vec4 grid1 = vec4(unpack8(IQ_GRID_DIRECT ? iq_grid[IQ3XXS_GRID_OFFSET / 4 + qs1] : iq3xxs_grid[qs1]));
+ 
+             [[unroll]] for (uint j = 0; j < NUM_COLS; ++j) {
+                 const vec4 b0 = vec4(data_b_v4[(j*p.batch_stride_b + b_offset + y_idx) / 4 + 2*l + 0]);
+@@ -43,7 +43,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+                 temp[j][n] = fma(db, sum, temp[j][n]);
+             }
+         }
+-        ibi += num_blocks_per_row;
++        ibi += num_blocks_per_row * row_stride;
+     }
+ }
+ 
+@@ -65,8 +65,16 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+         }
+     }
+ 
++    const uint row_groups = IQ_ROW_GROUPS ? mmv_row_groups(num_blocks_per_row, blocks_per_wg, num_rows) : 1;
++    if (row_groups > 1) {
++        const uint rs = ix / num_blocks_per_row;
++        calc_superblock(a_offset, b_offset, itid, ix % num_blocks_per_row, num_blocks_per_row, first_row + rs, NUM_ROWS / row_groups, row_groups);
++        reduce_result_row_groups(temp, row_groups, rs, d_offset, first_row, tid);
++        return;
++    }
++
+     [[unroll]] for (uint i = ix; i < num_blocks_per_row; i += blocks_per_wg)
+-        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows);
++        calc_superblock(a_offset, b_offset, itid, i, num_blocks_per_row, first_row, num_rows, 1);
+ 
+     reduce_result(temp, d_offset, first_row, num_rows, tid);
+ }
+@@ -74,7 +82,9 @@ void compute_outputs(const uint32_t first_row, const uint32_t num_rows) {
+ void main() {
+     const uint first_row = NUM_ROWS * (gl_WorkGroupID.x + gl_NumWorkGroups.x * gl_WorkGroupID.z);
+ 
+-    init_iq_shmem(gl_WorkGroupSize);
++    if (!IQ_GRID_DIRECT) {
++        init_iq_shmem(gl_WorkGroupSize);
++    }
+ 
+     // do NUM_ROWS at a time, unless there aren't enough remaining rows
+     if (first_row + NUM_ROWS <= p.stride_d) {
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index ada3f77b2..13b227e14 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -1641,7 +1641,7 @@ struct test_case {
+         static const size_t graph_nodes = 8192;
+ 
+         ggml_init_params params = {
+-            /* .mem_size = */ ggml_tensor_overhead()*128 + ggml_graph_overhead_custom(graph_nodes, false),
++            /* .mem_size = */ ggml_tensor_overhead()*1024 + ggml_graph_overhead_custom(graph_nodes, false),
+             /* .mem_base = */ NULL,
+             /* .no_alloc = */ true,
+         };
+@@ -7571,6 +7571,67 @@ struct test_mul_mat_id : public test_case {
+     }
+ };
+ 
++// MUL_MAT_ID perf with cold weights: n_ops ops over n_w distinct expert tensors, each op with its own random ids,
++// so the experts of an op are not in the infinity cache. Run with GGML_VK_PERF_LOGGER=1 to get the device time per op.
++struct test_mul_mat_id_cold : public test_case {
++    const ggml_type type_a;
++    const int n_mats;
++    const int n_used;
++    const int64_t m;
++    const int64_t n;
++    const int64_t k;
++    const int n_w;
++    const int n_ops;
++
++    std::string op_desc(ggml_tensor * t) override {
++        GGML_UNUSED(t);
++        return "MUL_MAT_ID_COLD";
++    }
++
++    std::string vars() override {
++        return VARS_TO_STR8(type_a, n_mats, n_used, m, n, k, n_w, n_ops);
++    }
++
++    test_mul_mat_id_cold(ggml_type type_a, int n_mats, int n_used, int64_t m, int64_t n, int64_t k, int n_w = 8, int n_ops = 48)
++        : type_a(type_a), n_mats(n_mats), n_used(n_used), m(m), n(n), k(k), n_w(n_w), n_ops(n_ops) {}
++
++    ggml_tensor * build_graph(ggml_context * ctx) override {
++        std::vector<ggml_tensor *> as;
++        for (int i = 0; i < n_w; i++) {
++            as.push_back(ggml_new_tensor_3d(ctx, type_a, k, m, n_mats));
++            ggml_set_name(as.back(), ("as" + std::to_string(i)).c_str());
++        }
++        ggml_tensor * b = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, k, n_used, n);
++        ggml_set_name(b, "b");
++
++        ggml_tensor * out = nullptr;
++        for (int i = 0; i < n_ops; i++) {
++            ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_mats, n);
++            ids = ggml_view_2d(ctx, ids, n_used, n, ids->nb[1], 0);
++            ggml_tensor * cur = ggml_mul_mat_id(ctx, as[i % n_w], b, ids);
++            // sum_rows between, so the ADD does not fuse into the MUL_MAT_ID
++            cur = ggml_sum_rows(ctx, cur);
++            out = out ? ggml_add(ctx, out, cur) : cur;
++        }
++        ggml_set_name(out, "out");
++        return out;
++    }
++
++    // one graph run per timing loop, the weights are the traffic
++    size_t op_size(ggml_tensor * t) override {
++        GGML_UNUSED(t);
++        return 1ULL << 40;
++    }
++
++    void initialize_tensors(ggml_context * ctx) override {
++        init_mul_mat_id_tensors(ctx, n_mats);
++    }
++
++    void reinit_perf_iter(ggml_context * ctx) override {
++        init_mul_mat_id_ids(ctx, n_mats);
++    }
++};
++
+ // MUL_MAT_ID with the result type set by ggml_set_compute_type, then changed by ggml_set_type if set_type is given
+ struct test_mul_mat_id_compute_type : public test_mul_mat_id {
+     const ggml_type type_dst;
+@@ -16161,6 +16222,15 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+         }
+     }
+ 
++    // IQ mat-vec MUL_MAT_ID at the decode shapes (k=2048 gate/up, k=512 down, odd m for the tail rows), 1 to 8 tokens
++    for (ggml_type type_a : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_XXS}) {
++        for (auto [m, k] : std::vector<std::pair<int, int>>{{67, 512}, {67, 2048}, {512, 2048}, {2048, 512}}) {
++            for (int n = 1; n <= 8; n++) {
++                test_cases.emplace_back(new test_mul_mat_id(type_a, GGML_TYPE_F32, 32, 8, false, m, n, k));
++            }
++        }
++    }
++
+     // skipped slots (negative ids)
+     for (ggml_type type_a : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q4_K, GGML_TYPE_Q8_0, GGML_TYPE_MXFP4}) {
+         for (int n_used : {1, 2, 4}) {
+@@ -18368,6 +18438,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
+     }
+ 
+ 
++    // IQ MUL_MAT_ID decode shapes of the Qwen3.5-35B-A3B style MoE (gate/up k=2048, down k=512), cold weights
++    for (ggml_type type_a : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_XXS}) {
++        for (int n_tok : {1, 2, 4}) {
++            test_cases.emplace_back(new test_mul_mat_id_cold(type_a, 256, 8, 512, n_tok, 2048));
++            test_cases.emplace_back(new test_mul_mat_id_cold(type_a, 256, 8, 2048, n_tok, 512));
++        }
++    }
++
+     // gpt-oss-20b
+     for (int bs : {1, 4, 8, 512}) {
+         for (ggml_type type_a : {GGML_TYPE_MXFP4}) {
+@@ -19020,7 +19098,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases(test_mode mode, c
+ 
+ static bool test_case_selected(const test_mode mode, const char * op_names_filter, const char * params_filter, const char * test_file_path) {
+     ggml_init_params params = {
+-        /* .mem_size = */ ggml_tensor_overhead()*128 + ggml_graph_overhead(),
++        /* .mem_size = */ ggml_tensor_overhead()*1024 + ggml_graph_overhead(),
+         /* .mem_base = */ NULL,
+         /* .no_alloc = */ true,
+     };
+-- 
+2.54.0.windows.1
+

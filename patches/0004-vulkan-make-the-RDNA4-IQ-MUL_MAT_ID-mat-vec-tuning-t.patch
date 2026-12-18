@@ -1,0 +1,132 @@
+From 6752c159032fc5b0b2fe165183be0759da5b3e7b Mon Sep 17 00:00:00 2001
+From: Hydr0neFN <99204906+Hydr0neFN@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 07:51:17 +0100
+Subject: [PATCH 4/4] vulkan: make the RDNA4 IQ MUL_MAT_ID mat-vec tuning the
+ default
+
+On AMD RDNA4 the iq2_xxs/iq2_xs/iq2_s/iq3_xxs MUL_MAT_ID mat-vec now uses 2 rows per
+workgroup when K >= 2048 (about +13..22 % on the n=1 gate/up shapes of an MoE model
+on an RX 9070 XT) through a second pipeline per type picked by K in
+ggml_vk_get_dequantize_mul_mat_vec_id. Short K keeps the stock layout, except iq2_s
+which reads its grid straight from the storage buffer there. Other GPUs are unchanged.
+GGML_VK_RDNA4_IQ still overrides the defaults (stock plus the given keys, empty = stock).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ggml/src/ggml-vulkan/ggml-vulkan-types.h |  1 +
+ ggml/src/ggml-vulkan/ggml-vulkan.cpp     | 53 ++++++++++++++++++------
+ 2 files changed, 41 insertions(+), 13 deletions(-)
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index bbc71d019..5bac43b17 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -928,6 +928,7 @@ struct vk_device_struct {
+     vk_pipeline pipeline_dequant_mul_mat_vec_f32_f32_k256[GGML_TYPE_COUNT][mul_mat_vec_max_cols];
+     vk_pipeline pipeline_dequant_mul_mat_vec_f16_f32_k256[GGML_TYPE_COUNT][mul_mat_vec_max_cols];
+     vk_pipeline pipeline_dequant_mul_mat_vec_id_f32_k256[GGML_TYPE_COUNT];
++    vk_pipeline pipeline_dequant_mul_mat_vec_id_f32_long_k[GGML_TYPE_COUNT]; // RDNA4 IQ types with K >= 2048
+ 
+     vk_pipeline pipeline_dequant_mul_mat_vec_q8_1_f32[DMMV_WG_SIZE_COUNT][GGML_TYPE_COUNT][mul_mat_vec_max_cols];
+     vk_pipeline pipeline_dequant_mul_mat_vec_id_q8_1_f32[DMMV_WG_SIZE_COUNT][GGML_TYPE_COUNT];
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 82c1472e5..f4f6de080 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -3920,18 +3920,31 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ1_S],   "mul_mat_vec_id_iq1_s_f32",   arr_dmmv_id_iq1_s_f32_f32_len[reduc16],   arr_dmmv_id_iq1_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ1_M],   "mul_mat_vec_id_iq1_m_f32",   arr_dmmv_id_iq1_m_f32_f32_len[reduc16],   arr_dmmv_id_iq1_m_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         // RDNA4 tuning of the IQ MUL_MAT_ID mat-vec, other GPUs keep the stock settings.
+-        // GGML_VK_RDNA4_IQ="rows=4,rows_iq2_xs=8,wave=32,grid=1,rg=1": keys rows, wave, grid, rg, each with an optional _<type> suffix.
++        // Measured on an RX 9070 XT: two rows per workgroup is faster when K >= 2048 and slower below it (hence a second
++        // pipeline per type for long K, see ggml_vk_get_dequantize_mul_mat_vec_id), and iq2_s with a short K is faster
++        // when it reads the grid straight from the storage buffer instead of copying it to shared memory first.
++        // GGML_VK_RDNA4_IQ="rows=4,rows_iq2_xs=8,wave=32,grid=1,rg=1" replaces these defaults with the stock settings plus
++        // the given keys (rows, wave, grid, rg, each with an optional _<type> suffix) for both pipelines, empty means stock.
+         struct {
+             bool on = false;
++            bool env = false;
+             bool wave32_ok = false;
+             uint32_t subgroup_size16 = 0;
+             uint32_t rm_iq = 0;
+             std::string cfg;
+-            uint32_t get(const std::string & type, const std::string & key, uint32_t def) const {
+-                uint32_t v = def;
++            uint32_t get(const std::string & type, const std::string & key, bool long_k) const {
++                uint32_t v = key == "rows" ? rm_iq : 0;
+                 if (!on) {
+                     return v;
+                 }
++                if (!env) {
++                    if (key == "rows" && long_k) {
++                        v = 2;
++                    } else if (key == "grid" && type == "iq2_s" && !long_k) {
++                        v = 1;
++                    }
++                    return v;
++                }
+                 for (const std::string & k : { key, key + "_" + type }) {
+                     const std::string c = "," + cfg + ",";
+                     const size_t p = c.find("," + k + "=");
+@@ -3941,27 +3954,36 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+                 }
+                 return v;
+             }
+-            bool wave32(const std::string & type) const { return on && wave32_ok && get(type, "wave", 0) == 32; }
+-            std::array<uint32_t, 3> denoms(const std::string & type) const { return { get(type, "rows", rm_iq), 1, 1 }; }
+-            std::vector<uint32_t> spec(const std::string & type, uint32_t wg) const {
++            bool wave32(const std::string & type) const { return on && wave32_ok && get(type, "wave", false) == 32; }
++            std::array<uint32_t, 3> denoms(const std::string & type, bool long_k) const { return { get(type, "rows", long_k), 1, 1 }; }
++            std::vector<uint32_t> spec(const std::string & type, uint32_t wg, bool long_k) const {
+                 if (wave32(type)) {
+                     wg = wg / subgroup_size16 * 32;
+                 }
+-                return { wg, get(type, "rows", rm_iq), 1, get(type, "grid", 0), get(type, "rg", 0) };
++                return { wg, get(type, "rows", long_k), 1, get(type, "grid", long_k), get(type, "rg", long_k) };
+             }
+             uint32_t subgroup(const std::string & type, uint32_t def) const { return wave32(type) ? 32u : def; }
+         } iq_id;
+-        if (device->vendor_id == VK_VENDOR_ID_AMD && device->architecture == AMD_RDNA4 && getenv("GGML_VK_RDNA4_IQ") != nullptr) {
++        if (device->vendor_id == VK_VENDOR_ID_AMD && device->architecture == AMD_RDNA4) {
+             iq_id.on = true;
+-            iq_id.cfg = getenv("GGML_VK_RDNA4_IQ");
++            iq_id.env = getenv("GGML_VK_RDNA4_IQ") != nullptr;
++            iq_id.cfg = iq_id.env ? getenv("GGML_VK_RDNA4_IQ") : "";
+             iq_id.wave32_ok = use_subgroups16 && device->subgroup_min_size <= 32 && device->subgroup_max_size >= 32;
+         }
+         iq_id.subgroup_size16 = subgroup_size16;
+         iq_id.rm_iq = rm_iq;
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XXS], "mul_mat_vec_id_iq2_xxs_f32", arr_dmmv_id_iq2_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq2_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_xxs"), iq_id.spec("iq2_xxs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_xxs", force_subgroup_size16));
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_XS],  "mul_mat_vec_id_iq2_xs_f32",  arr_dmmv_id_iq2_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq2_xs_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_xs"), iq_id.spec("iq2_xs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_xs", force_subgroup_size16));
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ2_S],   "mul_mat_vec_id_iq2_s_f32",   arr_dmmv_id_iq2_s_f32_f32_len[reduc16],   arr_dmmv_id_iq2_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq2_s"), iq_id.spec("iq2_s", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq2_s", force_subgroup_size16));
+-        ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ3_XXS], "mul_mat_vec_id_iq3_xxs_f32", arr_dmmv_id_iq3_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq3_xxs_f32_f32_data[reduc16], "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms("iq3_xxs"), iq_id.spec("iq3_xxs", wg_size_subgroup16), 1, true, use_subgroups16, iq_id.subgroup("iq3_xxs", force_subgroup_size16));
++        // Create the short K pipeline and, on RDNA4, the long K one.
++        auto const &create_iq_id = [&](ggml_type t, const std::string & type, size_t shader_size, auto shader_data) {
++            const std::string name = "mul_mat_vec_id_" + type + "_f32";
++            ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][t], name.c_str(), shader_size, shader_data, "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms(type, false), iq_id.spec(type, wg_size_subgroup16, false), 1, true, use_subgroups16, iq_id.subgroup(type, force_subgroup_size16));
++            if (iq_id.on && w == DMMV_WG_SIZE_SUBGROUP) {
++                ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32_long_k[t], (name + "_long_k").c_str(), shader_size, shader_data, "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), iq_id.denoms(type, true), iq_id.spec(type, wg_size_subgroup16, true), 1, true, use_subgroups16, iq_id.subgroup(type, force_subgroup_size16));
++            }
++        };
++        create_iq_id(GGML_TYPE_IQ2_XXS, "iq2_xxs", arr_dmmv_id_iq2_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq2_xxs_f32_f32_data[reduc16]);
++        create_iq_id(GGML_TYPE_IQ2_XS,  "iq2_xs",  arr_dmmv_id_iq2_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq2_xs_f32_f32_data[reduc16]);
++        create_iq_id(GGML_TYPE_IQ2_S,   "iq2_s",   arr_dmmv_id_iq2_s_f32_f32_len[reduc16],   arr_dmmv_id_iq2_s_f32_f32_data[reduc16]);
++        create_iq_id(GGML_TYPE_IQ3_XXS, "iq3_xxs", arr_dmmv_id_iq3_xxs_f32_f32_len[reduc16], arr_dmmv_id_iq3_xxs_f32_f32_data[reduc16]);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ3_S],   "mul_mat_vec_id_iq3_s_f32",   arr_dmmv_id_iq3_s_f32_f32_len[reduc16],   arr_dmmv_id_iq3_s_f32_f32_data[reduc16],   "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ4_XS],  "mul_mat_vec_id_iq4_xs_f32",  arr_dmmv_id_iq4_xs_f32_f32_len[reduc16],  arr_dmmv_id_iq4_xs_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+         ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_id_f32[w][GGML_TYPE_IQ4_NL],  "mul_mat_vec_id_iq4_nl_f32",  arr_dmmv_id_iq4_nl_f32_f32_len[reduc16],  arr_dmmv_id_iq4_nl_f32_f32_data[reduc16],  "main", mul_mat_vec_id_num_bindings, sizeof(vk_mat_vec_id_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq}, 1, true, use_subgroups16, force_subgroup_size16);
+@@ -7172,6 +7194,11 @@ static vk_pipeline ggml_vk_get_dequantize_mul_mat_vec_id(ggml_backend_vk_context
+         return ctx->device->pipeline_dequant_mul_mat_vec_id_f32_k256[a_type];
+     }
+ 
++    // RDNA4: the IQ types have a second pipeline with 2 rows per workgroup that is faster for long K.
++    if (k >= 2048 && ctx->device->pipeline_dequant_mul_mat_vec_id_f32_long_k[a_type]) {
++        return ctx->device->pipeline_dequant_mul_mat_vec_id_f32_long_k[a_type];
++    }
++
+     return ctx->device->pipeline_dequant_mul_mat_vec_id_f32[dmmv_wg][a_type];
+ }
+ 
+-- 
+2.54.0.windows.1
+
