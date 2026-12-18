@@ -10,7 +10,7 @@ All numbers are measured.
 - Bench args: `llama-bench -dev Vulkan0 -ngl 99 -fa 1 -ot per_layer_token_embd=CPU -p 0 -n 128`.
 - Env for every Vulkan bench: `GGML_VK_SUBALLOCATION_BLOCK_SIZE=268435456`. Without it the model did not fit in VRAM and tg128 fell from about 152 to about 86 t/s.
 - A/B method: 7 interleaved rounds (order flips each round), round 1 dropped as warm-up, `-r 5` per run, Normal CPU priority, no perf logger.
-- Second platform: Framework 13 laptop, Radeon 780M iGPU (gfx1103, RDNA3), Linux, Mesa RADV. Correctness only. Speed runs are pending.
+- Second platform: Framework 13 laptop, Ryzen 5 7640U with Radeon 760M iGPU (gfx1103, RDNA3, RADV PHOENIX), Linux, Mesa RADV. Correctness and a C1 speed check (see "gfx1103 RADV speed").
 
 ## Patches
 
@@ -31,6 +31,23 @@ All numbers are measured.
 | RX 9070 XT | C2 | 521/521 and 837/837 (q6_K, q8_0, f16, bf16) | 1692/1692 |
 | gfx1103 RADV | master, C1, C2 | 3013/3013 | 1692/1692 |
 | RX 9070 XT | 0001-0004 combined | 3013/3013 | 1820/1820 |
+
+## gfx1103 RADV speed
+
+0001 C1 is also active on RDNA3 with 64-wide subgroups, so it was checked on the Radeon 760M.
+
+- Model: Qwen3.5-4B Q4_K_M (dense). Bench: `llama-bench -ngl 99 -fa 1 -p 0 -n 128 -r 3`.
+- A/B method: 4 interleaved rounds (order flips each round), round 1 dropped. Op timing: `test-backend-ops perf -o MUL_MAT -p "type_a=q[2-6]_K"`, mean of rounds 2-4.
+
+| test | master | C1 | C1 vs master |
+|---|---|---|---|
+| tg128 t/s | 24.45 | 24.21 | -0.96 % (per round -1.69, -1.06, -0.14; all 3 rounds slower) |
+| K-quant mat-vec ops, n = 1 (q2_K..q6_K, 9 shapes) | | | time ratio 0.989..1.005 |
+| K-quant mat-mul ops, n > 1 (65 shapes) | | | time ratio 0.984..1.021 per type |
+
+- On gfx1103, C1 does not make the mat-vec ops faster, and tg128 is about 1 % slower.
+- Before an upstream PR, limit C1 to RDNA4, or measure it again on RDNA3 with a K-quant model that has more K = 256 mat-vecs.
+- C2 and M1c are RDNA4 only and were not timed on gfx1103.
 
 ## HIP vs Vulkan
 
