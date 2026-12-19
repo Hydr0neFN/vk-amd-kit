@@ -1,0 +1,26 @@
+{
+  "_note": "Every number is copied from README.md and RESULTS.md. Machine: RX 9070 XT (RDNA4, 16 GB), Windows 11, Vulkan, llama.cpp 4fd791031, Qwen4-35B-A3B UD-IQ2_XXS.",
+  "patch_tg128_gain_pct": [
+    {"patch": "0001 C1", "gain": 0.65, "lo": -0.12, "hi": 1.64, "range_kind": "per round"},
+    {"patch": "0002 C2", "gain": 0.46, "lo": null, "hi": null, "range_kind": "none given"},
+    {"patch": "0003+0004 M1c", "gain": 0.5, "lo": 0.2, "hi": 1.1, "range_kind": "90 % CI"},
+    {"patch": "0001-0004 combined", "gain": 2.02, "lo": 1.68, "hi": 2.34, "range_kind": "per round"}
+  ],
+  "hip_vs_vulkan": {
+    "pp512_tps": {"HIP": 2502, "Vulkan": 2717},
+    "tg128_tps": {"HIP": 92.7, "Vulkan": 143.9}
+  },
+  "decode_share_pct": {
+    "dense mat-vec": 48.8,
+    "other": 26.2,
+    "MoE expert ops": 19.5,
+    "linear attention": 3.4,
+    "attention": 2.1
+  },
+  "bandwidth_use_pct": [
+    {"op": "q4_K 12288x2048\nmat-vec", "lo": 92, "hi": 92},
+    {"op": "q6_K mat-vec", "lo": 81, "hi": 81},
+    {"op": "IQ MUL_MAT_ID mat-vec", "lo": 26, "hi": 52}
+  ],
+  "peak_bandwidth_gb_s": 604
+}

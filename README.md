@@ -14,12 +14,20 @@ The gains are small. On an RX 9070 XT (RDNA4, 16 GB) with Qwen4-35B-A3B (unsloth
 
 All four patches together give +2.02 % tg128 (151.87 -> 154.93 t/s, all 6 interleaved rounds faster). See [RESULTS.md](RESULTS.md) for the kernel numbers, the method and the correctness runs.
 
+![End-to-end tg128 gain per patch and combined](docs/img/patch-gains.png)
+
+*Figure: tg128 gain per patch, RX 9070 XT, Windows 11, Vulkan, results as of 2026-12-18.*
+
 On the same card, same commit and same model, Vulkan is 1.55x faster than HIP (ROCm 7.2 HIP SDK, Windows) on decode:
 
 | test | HIP | Vulkan | Vulkan / HIP |
 |---|---|---|---|
 | pp512 t/s | 2502 | 2717 | 1.09 |
 | tg128 t/s | 92.7 | 143.9 | 1.55 |
+
+![Vulkan vs HIP on the same card: pp512 and tg128 in tokens per second](docs/img/hip-vs-vulkan.png)
+
+*Figure: Vulkan vs HIP, RX 9070 XT, Windows 11, results as of 2026-12-18.*
 
 ### Why the gains are small
 
@@ -34,6 +42,10 @@ Decode time on this model, from the Vulkan perf logger (1 token, sum of per-op G
 | other | 26.2 % |
 
 Dense mat-vecs already run near peak bandwidth (q4_K 12288x2048 at 92 %, q6_K at 81 % of 604 GB/s). The IQ MUL_MAT_ID mat-vecs run at 26-52 %, but they are only a part of the 19.5 %. So a kernel retune on this model gives about 0.5 % end to end. See [DEAD-ENDS.md](DEAD-ENDS.md) for what we tried beyond kernel retunes.
+
+![Decode time share per op group and memory-bandwidth use of the mat-vecs](docs/img/decode-breakdown.png)
+
+*Figure: where decode time goes, RX 9070 XT, Qwen4-35B-A3B UD-IQ2_XXS, results as of 2026-12-18.*
 
 ## What is in this repo
 
