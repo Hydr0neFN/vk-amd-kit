@@ -1,24 +1,29 @@
 # vk-amd-kit
 
-A small patch queue and an A/B bench harness for llama.cpp Vulkan decode on AMD RDNA3 and RDNA4 GPUs. The patches are pinned to llama.cpp commit `4fd791031`.
+I went looking for free decode speed in llama.cpp's Vulkan shaders on an RX 9070 XT. There is some, but not much: four patches add up to **+2 %**. This repo holds those patches, the A/B harness that measured them, and the dead ends, so nobody has to walk into them twice.
 
-## Result first
+The patches are for AMD RDNA4 and are pinned to llama.cpp commit `4fd791031`. Patch 0001 also switches on for RDNA3 with 64-wide subgroups, but on a Radeon 760M it did not help (about 1 % slower).
 
-The gains are small. On an RX 9070 XT (RDNA4, 16 GB) with Qwen4-35B-A3B (unsloth UD-IQ2_XXS, MoE), each patch gives about +0.5 % on tg128 end to end.
+## What the patches give
 
-| patch | tg128 A/B (master -> patch) |
-|---|---|
-| 0001 C1 | 151.84 -> 152.82 t/s (+0.65 %) |
-| 0002 C2 | 151.61 -> 152.31 t/s (+0.46 %) |
-| 0003+0004 M1c | +0.5 % (90 % CI +0.2..+1.1 %), KLD vs master 0 |
+Measured with `llama-bench` tg128 (generate 128 tokens) on an RX 9070 XT (16 GB), model Qwen4-35B-A3B (unsloth UD-IQ2_XXS, mixture of experts). Each change is worth about half a percent.
 
-All four patches together give +2.02 % tg128 (151.87 -> 154.93 t/s, all 6 interleaved rounds faster). See [RESULTS.md](RESULTS.md) for the kernel numbers, the method and the correctness runs.
+| patch | what it changes | tg128, master -> patched |
+|---|---|---|
+| 0001 (C1) | 4 rows per workgroup in the K = 256 K-quant mat-vec, instead of 1 row that left 75 % of the lanes idle | 151.84 -> 152.82 t/s (+0.65 %) |
+| 0002 (C2) | larger workgroups for small-m q6_K, f16, bf16 and q8_0 mat-vecs | 151.61 -> 152.31 t/s (+0.46 %) |
+| 0003 + 0004 (M1c) | 2 rows per workgroup in the IQ expert mat-vec (`MUL_MAT_ID`) for K >= 2048 | +0.5 % (90 % CI +0.2..+1.1 %), KLD vs master 0 |
+| all four | | 151.87 -> 154.93 t/s (+2.02 %, all 6 interleaved rounds faster) |
+
+Kernel numbers, method and correctness runs are in [RESULTS.md](RESULTS.md).
 
 ![End-to-end tg128 gain per patch and combined](docs/img/patch-gains.png)
 
 *Figure: tg128 gain per patch, RX 9070 XT, Windows 11, Vulkan, results as of 2026-12-18.*
 
-On the same card, same commit and same model, Vulkan is 1.55x faster than HIP (ROCm 7.2 HIP SDK, Windows) on decode:
+## Vulkan or HIP on this card?
+
+Vulkan. Same card, same commit, same model: it decodes 1.55x faster than HIP (ROCm 7.2 HIP SDK, Windows).
 
 | test | HIP | Vulkan | Vulkan / HIP |
 |---|---|---|---|
@@ -29,19 +34,9 @@ On the same card, same commit and same model, Vulkan is 1.55x faster than HIP (R
 
 *Figure: Vulkan vs HIP, RX 9070 XT, Windows 11, results as of 2026-12-18.*
 
-### Why the gains are small
+## Why the gains are so small
 
-Decode time on this model, from the Vulkan perf logger (1 token, sum of per-op GPU times):
-
-| part | share |
-|---|---|
-| MoE expert ops | 19.5 % |
-| dense mat-vec | 48.8 % |
-| attention | 2.1 % |
-| linear attention | 3.4 % |
-| other | 26.2 % |
-
-Dense mat-vecs already run near peak bandwidth (q4_K 12288x2048 at 92 %, q6_K at 81 % of 604 GB/s). The IQ MUL_MAT_ID mat-vecs run at 26-52 %, but they are only a part of the 19.5 %. So a kernel retune on this model gives about 0.5 % end to end. See [DEAD-ENDS.md](DEAD-ENDS.md) for what we tried beyond kernel retunes.
+The Vulkan perf logger shows where one decoded token spends its GPU time. Almost half is dense matrix-vector work, and that already runs close to what the memory can deliver (q4_K at 92 %, q6_K at 81 % of 604 GB/s). The IQ expert mat-vecs have slack, at 26 to 52 %, but they are only part of the 19.5 % that the expert ops take. A kernel retune cannot move much end to end. [DEAD-ENDS.md](DEAD-ENDS.md) lists what I tried beyond retunes.
 
 ![Decode time share per op group and memory-bandwidth use of the mat-vecs](docs/img/decode-breakdown.png)
 
@@ -62,7 +57,7 @@ Dense mat-vecs already run near peak bandwidth (q4_K 12288x2048 at 92 %, q6_K at
 git clone https://github.com/ggml-org/llama.cpp
 cd llama.cpp
 git checkout 4fd791031
-git am ../vk-amd-kit/patches/*.patch
+git am ../vk-amd-kit/patches/*.patch   # with this repo cloned next to llama.cpp
 ```
 
 Then build with Vulkan as in the llama.cpp build guide: [docs/build.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md). Build an unpatched copy of the same commit too. You need both for the A/B.
