@@ -2,7 +2,7 @@
 
 I went looking for free decode speed in llama.cpp's Vulkan shaders on an RX 9070 XT. There is some, but not much: four patches add up to **+2 %**. This repo holds those patches, the A/B harness that measured them, and the dead ends, so nobody has to walk into them twice.
 
-The patches are for AMD RDNA4 and are pinned to llama.cpp commit `4fd791031`. Patch 0001 also switches on for RDNA3 with 64-wide subgroups, but on a Radeon 760M it did not help (about 1 % slower).
+The patches are for AMD RDNA4 and are pinned to llama.cpp commit `4fd791031`. Patch 0001 also switches on for RDNA3 with 64-wide subgroups. On a Radeon 760M the K = 256 mat-vec ops take 30 to 54 % less time, while tg128 on a 4B model with no such tensors does not change (24.99 vs 24.99 t/s).
 
 ## What the patches give
 
@@ -14,6 +14,8 @@ Measured with `llama-bench` tg128 (generate 128 tokens) on an RX 9070 XT (16 GB)
 | 0002 (C2) | larger workgroups for small-m q6_K, f16, bf16 and q8_0 mat-vecs | 151.61 -> 152.31 t/s (+0.46 %) |
 | 0003 + 0004 (M1c) | 2 rows per workgroup in the IQ expert mat-vec (`MUL_MAT_ID`) for K >= 2048 | +0.5 % (90 % CI +0.2..+1.1 %), KLD vs master 0 |
 | all four | | 151.87 -> 154.93 t/s (+2.02 %, all 6 interleaved rounds faster) |
+
+The 0002 figure holds at `4fd791031`. On a newer master 0002 is mixed: some shapes get up to 23 % slower.
 
 Kernel numbers, method and correctness runs are in [RESULTS.md](RESULTS.md).
 

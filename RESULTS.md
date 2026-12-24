@@ -45,8 +45,12 @@ All numbers are measured.
 | K-quant mat-vec ops, n = 1 (q2_K..q6_K, 9 shapes) | | | time ratio 0.989..1.005 |
 | K-quant mat-mul ops, n > 1 (65 shapes) | | | time ratio 0.984..1.021 per type |
 
-- On gfx1103, C1 does not make the mat-vec ops faster, and tg128 is about 1 % slower.
-- Before an upstream PR, limit C1 to RDNA4, or measure it again on RDNA3 with a K-quant model that has more K = 256 mat-vecs.
+- In this run C1 did not make the timed mat-vec shapes faster, and tg128 came out about 1 % lower. The follow-up below replaces both conclusions.
+
+Follow-up, 2026-12-19, same 760M, upstream PR commit `4c26dc766` against base `3e3b48794`:
+
+- K = 256 mat-vec ops (M = 8192, n = 1, 6 interleaved rounds): q2_K -52 %, q3_K -54 %, q4_K -30 %, q5_K -31 %, q6_K -52 % time.
+- tg128 on Qwen3.5-4B Q4_K_M, which has no K = 256 tensor (11 interleaved rounds): 24.99 vs 24.99 t/s. The 1 % above was noise.
 - C2 and M1c are RDNA4 only and were not timed on gfx1103.
 
 ## HIP vs Vulkan
