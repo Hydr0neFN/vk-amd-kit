@@ -1,0 +1,82 @@
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mm_funcs.glsl b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mm_funcs.glsl
+index 35f337819..f629d14cc 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mm_funcs.glsl
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mm_funcs.glsl
+@@ -137,17 +137,14 @@ void load_a_to_shmem(const uint pos_a, const uint row, const uint col, const uin
+     const vec4 grid0 = vec4(unpack8(grid.x));
+     const vec4 grid1 = vec4(unpack8(grid.y));
+ 
+-    store_a(col, k_pair, db * FLOAT_TYPEV2((sign &   1) != 0 ? -grid0.x : grid0.x,
+-                                            (sign &   2) != 0 ? -grid0.y : grid0.y));
+-
+-    store_a(col, k_pair + 1, db * FLOAT_TYPEV2((sign &   4) != 0 ? -grid0.z : grid0.z,
+-                                            (sign &   8) != 0 ? -grid0.w : grid0.w));
+-
+-    store_a(col, k_pair + 2, db * FLOAT_TYPEV2((sign &  16) != 0 ? -grid1.x : grid1.x,
+-                                            (sign &  32) != 0 ? -grid1.y : grid1.y));
+-
+-    store_a(col, k_pair + 3, db * FLOAT_TYPEV2((sign &  64) != 0 ? -grid1.z : grid1.z,
+-                                            (sign & 128) != 0 ? -grid1.w : grid1.w));
++    const uvec4 sm0 = (uvec4(sign) << uvec4(31u, 30u, 29u, 28u)) & uvec4(0x80000000u);
++    const uvec4 sm1 = (uvec4(sign) << uvec4(27u, 26u, 25u, 24u)) & uvec4(0x80000000u);
++    const vec4 sgrid0 = uintBitsToFloat(floatBitsToUint(grid0) ^ sm0);
++    const vec4 sgrid1 = uintBitsToFloat(floatBitsToUint(grid1) ^ sm1);
++    store_a(col, k_pair,     db * FLOAT_TYPEV2(sgrid0.xy));
++    store_a(col, k_pair + 1, db * FLOAT_TYPEV2(sgrid0.zw));
++    store_a(col, k_pair + 2, db * FLOAT_TYPEV2(sgrid1.xy));
++    store_a(col, k_pair + 3, db * FLOAT_TYPEV2(sgrid1.zw));
+ 
+ #elif defined(DATA_A_IQ2_XS)
+     const uint idx = pos_a + col * p.stride_a / LOAD_VEC_A + row;
+@@ -167,17 +164,14 @@ void load_a_to_shmem(const uint pos_a, const uint row, const uint col, const uin
+     const vec4 grid0 = vec4(unpack8(grid.x));
+     const vec4 grid1 = vec4(unpack8(grid.y));
+ 
+-    store_a(col, k_pair, db * FLOAT_TYPEV2((sign &   1) != 0 ? -grid0.x : grid0.x,
+-                                            (sign &   2) != 0 ? -grid0.y : grid0.y));
+-
+-    store_a(col, k_pair + 1, db * FLOAT_TYPEV2((sign &   4) != 0 ? -grid0.z : grid0.z,
+-                                            (sign &   8) != 0 ? -grid0.w : grid0.w));
+-
+-    store_a(col, k_pair + 2, db * FLOAT_TYPEV2((sign &  16) != 0 ? -grid1.x : grid1.x,
+-                                            (sign &  32) != 0 ? -grid1.y : grid1.y));
+-
+-    store_a(col, k_pair + 3, db * FLOAT_TYPEV2((sign &  64) != 0 ? -grid1.z : grid1.z,
+-                                            (sign & 128) != 0 ? -grid1.w : grid1.w));
++    const uvec4 sm0 = (uvec4(sign) << uvec4(31u, 30u, 29u, 28u)) & uvec4(0x80000000u);
++    const uvec4 sm1 = (uvec4(sign) << uvec4(27u, 26u, 25u, 24u)) & uvec4(0x80000000u);
++    const vec4 sgrid0 = uintBitsToFloat(floatBitsToUint(grid0) ^ sm0);
++    const vec4 sgrid1 = uintBitsToFloat(floatBitsToUint(grid1) ^ sm1);
++    store_a(col, k_pair,     db * FLOAT_TYPEV2(sgrid0.xy));
++    store_a(col, k_pair + 1, db * FLOAT_TYPEV2(sgrid0.zw));
++    store_a(col, k_pair + 2, db * FLOAT_TYPEV2(sgrid1.xy));
++    store_a(col, k_pair + 3, db * FLOAT_TYPEV2(sgrid1.zw));
+ 
+ #elif defined(DATA_A_IQ2_S)
+     const uint idx = pos_a + col * p.stride_a / LOAD_VEC_A + row;
+@@ -199,17 +193,14 @@ void load_a_to_shmem(const uint pos_a, const uint row, const uint col, const uin
+     const vec4 grid0 = vec4(unpack8(grid.x));
+     const vec4 grid1 = vec4(unpack8(grid.y));
+ 
+-    store_a(col, k_pair, db * FLOAT_TYPEV2((sign &   1) != 0 ? -grid0.x : grid0.x,
+-                                            (sign &   2) != 0 ? -grid0.y : grid0.y));
+-
+-    store_a(col, k_pair + 1, db * FLOAT_TYPEV2((sign &   4) != 0 ? -grid0.z : grid0.z,
+-                                            (sign &   8) != 0 ? -grid0.w : grid0.w));
+-
+-    store_a(col, k_pair + 2, db * FLOAT_TYPEV2((sign &  16) != 0 ? -grid1.x : grid1.x,
+-                                            (sign &  32) != 0 ? -grid1.y : grid1.y));
+-
+-    store_a(col, k_pair + 3, db * FLOAT_TYPEV2((sign &  64) != 0 ? -grid1.z : grid1.z,
+-                                            (sign & 128) != 0 ? -grid1.w : grid1.w));
++    const uvec4 sm0 = (uvec4(sign) << uvec4(31u, 30u, 29u, 28u)) & uvec4(0x80000000u);
++    const uvec4 sm1 = (uvec4(sign) << uvec4(27u, 26u, 25u, 24u)) & uvec4(0x80000000u);
++    const vec4 sgrid0 = uintBitsToFloat(floatBitsToUint(grid0) ^ sm0);
++    const vec4 sgrid1 = uintBitsToFloat(floatBitsToUint(grid1) ^ sm1);
++    store_a(col, k_pair,     db * FLOAT_TYPEV2(sgrid0.xy));
++    store_a(col, k_pair + 1, db * FLOAT_TYPEV2(sgrid0.zw));
++    store_a(col, k_pair + 2, db * FLOAT_TYPEV2(sgrid1.xy));
++    store_a(col, k_pair + 3, db * FLOAT_TYPEV2(sgrid1.zw));
+ 
+ #elif defined(DATA_A_IQ3_XXS)
+     const uint idx = pos_a + col * p.stride_a / LOAD_VEC_A + row;

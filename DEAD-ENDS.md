@@ -12,6 +12,14 @@ We keep these here. They can save the next person time.
 
 **4. Upstream PR #33745 (fused MoE kernels) on this model.** Neutral (+-1 %).
 
+**5. 2-stage LDS ping-pong in `mul_mm.comp` on `128x64x32` (RDNA4, `2026-12-30`).** Passed `1780/1780` `MUL_MAT_ID` correctness first try, but regressed `pp512` **`-16.8 %`** (`4635 -> 3856 t/s`) and `pp4096` **`-12.5 %`** (`4840 -> 4237 t/s`); `tg128` flat (`151.6`). Doubling `buf_a`/`buf_b` to `38.7 KB` LDS (with `iq_grid`) cut CU occupancy on RDNA4 and raised VGPR pressure. Reverted.
+
+**6. Shrinking `BN` to `32` for sparse MoE `MUL_MAT_ID` (`pp512`).** Passing `eff_n = 16` (`S-32x32x32`) regressed `pp512 -9.24 %` / `pp4096 -10.98 %`; `64x32x32` (`-6.7 %/-8.6 %`) and `128x32x32` (`-0.8 %/-3.1 %`) also lost. Doubling `BM` instead (`128x64x32, WN=32`, patch `0007`) won decisively. `128x96x32` failed correctness (`n=129`).
+
+**7. `MMVID_MAX_N=32` with `DFlash2` on RDNA4.** Caused intermittent acceptance-rate dips (`0.705 / 0.594`); `mn=20` (or `16`) stays rock-solid.
+
+**8. `GGML_VK_REPACK_IQ3=1` and `GGML_VK_FORCE_MMVQ=1` on RDNA4.** `REPACK_IQ3=1` regressed `Glimmer15` `pp512 -39.7 %` / `tg128 -20.9 %`; `FORCE_MMVQ=1` regressed `Qwen4 -2.7 %` / `Glimmer15 -5.4 %`.
+
 ## Measurement traps
 
 Each of these gave us a wrong number once.

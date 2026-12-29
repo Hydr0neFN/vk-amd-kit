@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hydr0neFN <99204906+Hydr0neFN@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:05:00 +0100
+Subject: [PATCH] vulkan: add GGML_VK_MMVID_MAX_N knob for MUL_MAT_ID vec path
+
+ggml_vk_use_mul_mat_vec_id() hardcodes ids->ne[1] <= 8, which drops
+RDNA2/3/4 GPUs off the MUL_MAT_ID mat-vec kernel into a slower path for
+n = 9..32 (speculative verify batches and multi-slot MoE decode):
+  - RX 9070 XT (RDNA4, gfx1201): n=32 iq2_xs 2.38x faster with MAX_N=32;
+    4-slot DFlash2 d=2 avg_slot +28.1% (55.15 -> 70.67 t/s) with MAX_N=24.
+  - Radeon 760M (RDNA3, gfx1103): stock n=8->32 drops -25.3% (386->289 GF).
+  - RDNA2 iGPU (gfx1036): n=32 iq2_xs 1.83x faster (56.8->103.8 GF).
+
+Keep the default at 8 and parse GGML_VK_MMVID_MAX_N safely (strict
+positive base-10 integer, else fall back to 8).
+
+Signed-off-by: Hydr0neFN <99204906+Hydr0neFN@users.noreply.github.com>
+---
+ ggml/src/ggml-vulkan/ggml-vulkan.cpp | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index d3e7431cd..885a3a7d8 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -11141,7 +11141,16 @@ static void ggml_vk_mul_mat_vec_id_q_f16(ggml_backend_vk_context * ctx, vk_conte
+ static bool ggml_vk_use_mul_mat_vec_id(const ggml_tensor * dst) {
+     const ggml_tensor * src0 = dst->src[0];
+     const ggml_tensor * ids = dst->src[2];
+-    return ids->ne[1] <= 8 && (src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_F8_E4M3 || ggml_is_quantized(src0->type));
++    static const int max_n = []() {
++        const char * e = getenv("GGML_VK_MMVID_MAX_N");
++        if (e == nullptr || e[0] == '\0') {
++            return 8;
++        }
++        char * end = nullptr;
++        long val = strtol(e, &end, 10);
++        return (end != e && *end == '\0' && val > 0) ? static_cast<int>(val) : 8;
++    }();
++    return ids->ne[1] <= max_n && (src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_F8_E4M3 || ggml_is_quantized(src0->type));
+ }
+ 
+ bool ggml_vk_use_mul_mat_vec_id(const struct ggml_cgraph * cgraph, int node_idx) {
+-- 
+2.47.0
