@@ -1,0 +1,115 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// Fused Qwen4 HC combine (nocomb, sigmoid gate) + per-stream RMS_NORM + gamma MUL (vec4 fast path):
+//   post_w = gate_scale_out * sigmoid(gate_scale_in * data_p[ih, it])
+//   cur[i0] = data_x[i0, it] * post_w + data_r[i0, ih, it]
+//   data_d[i0, ih, it] = cur[i0]
+//   scale = inversesqrt(mean_i0(cur[i0]^2) + eps)
+//   data_xn[i0, ih, it] = (scale * cur[i0]) * data_w[i0, ih]
+//
+// Workgroup: (ih = gl_WorkGroupID.x in 0..hc-1, it = gl_WorkGroupID.y in 0..n_tokens-1).
+// vec4 path requires (n_embd & 3) == 0 and aligned row/stream strides & offsets.
+
+layout(constant_id = 0) const uint BLOCK_SIZE = 256;
+layout(constant_id = 1) const uint MAX_ITERS = 4; // vec4 iters: 4 * 256 * 4 = 4096 floats
+
+layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform parameter
+{
+    uint n_embd;
+    uint n_tokens;
+
+    uint nbx0; uint nbx1;              // x (block_out)
+    uint nbr0; uint nbr1; uint nbr2;   // residual
+    uint nbp0; uint nbp1;              // post (pre-sigmoid)
+    uint nbd0; uint nbd1; uint nbd2;   // dst (cur)
+    uint nbw0; uint nbw1;              // norm gamma w_norm [n_embd, hc] (or broadcast)
+    uint nbn0; uint nbn1; uint nbn2;   // xn output
+
+    uint x_offset;
+    uint r_offset;
+    uint p_offset;
+    uint d_offset;
+    uint w_offset;
+    uint n_offset;
+
+    uint w_ne1;                        // 1 if shared across hc streams, hc otherwise
+    float gate_scale_in;
+    float gate_scale_out;
+    float eps;
+};
+
+layout(binding = 0, std430) readonly  buffer X  { vec4  data_x[];  };
+layout(binding = 1, std430) readonly  buffer R  { vec4  data_r[];  };
+layout(binding = 2, std430) readonly  buffer P  { float data_p[];  };
+layout(binding = 3, std430) writeonly buffer D  { vec4  data_d[];  };
+layout(binding = 4, std430) readonly  buffer W  { vec4  data_w[];  };
+layout(binding = 5, std430) writeonly buffer XN { vec4  data_xn[]; };
+
+shared float sumsh[32];
+
+void main() {
+    const uint tid = gl_LocalInvocationID.x;
+    const uint ih  = gl_WorkGroupID.x;
+    const uint it  = gl_WorkGroupID.y;
+
+    const float p_raw = data_p[p_offset + ih * nbp0 + it * nbp1];
+    const float post_w = (1.0f / (1.0f + exp(-(p_raw * gate_scale_in)))) * gate_scale_out;
+
+    const uint n4 = n_embd >> 2;
+    const uint xb = (x_offset + it * nbx1) >> 2;
+    const uint rb = (r_offset + ih * nbr1 + it * nbr2) >> 2;
+    const uint db = (d_offset + ih * nbd1 + it * nbd2) >> 2;
+    const uint wb = (w_offset + (w_ne1 > 1u ? ih * nbw1 : 0u)) >> 2;
+    const uint nb = (n_offset + ih * nbn1 + it * nbn2) >> 2;
+
+    vec4 vals[MAX_ITERS];
+    float sum = 0.0f;
+
+    const uint num_iters = (n4 + BLOCK_SIZE - 1u) / BLOCK_SIZE;
+    [[unroll]] for (uint k = 0; k < MAX_ITERS; ++k) {
+        if (k < num_iters) {
+            const uint i4 = tid + k * BLOCK_SIZE;
+            if (i4 < n4) {
+                const vec4 v = data_x[xb + i4] * post_w + data_r[rb + i4];
+                vals[k] = v;
+                data_d[db + i4] = v;
+                sum += dot(v, v);
+            }
+        }
+    }
+
+    sum = subgroupAdd(sum);
+    if (subgroupElect()) {
+        sumsh[gl_SubgroupID] = sum;
+    }
+    barrier();
+
+    float total = 0.0f;
+    if (gl_NumSubgroups <= 8u) {
+        [[unroll]] for (uint s = 0; s < 8u; ++s) {
+            if (s < gl_NumSubgroups) total += sumsh[s];
+        }
+    } else {
+        for (uint s = gl_SubgroupInvocationID; s < gl_NumSubgroups; s += gl_SubgroupSize) {
+            total += sumsh[s];
+        }
+        total = subgroupAdd(total);
+    }
+
+    const float scale = inversesqrt(total / float(n_embd) + eps);
+
+    [[unroll]] for (uint k = 0; k < MAX_ITERS; ++k) {
+        if (k < num_iters) {
+            const uint i4 = tid + k * BLOCK_SIZE;
+            if (i4 < n4) {
+                data_xn[nb + i4] = (vals[k] * scale) * data_w[wb + i4];
+            }
+        }
+    }
+}

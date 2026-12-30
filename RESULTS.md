@@ -99,6 +99,7 @@ Hardware ceilings (`RX 9070 XT`, `gfx1201`): GDDR6 `640 GB/s`, FP16 WMMA `194.8 
 | `0005` | `GGML_VK_MMVID_MAX_N` env knob (default `8`, strict `strtol > 0`) at `ggml-vulkan.cpp:11144` (`b13605` `:10828`) | RDNA4 `1780/1780`, RDNA3 `57/57` | Fixes `ids->ne[1] <= 8` cliff for sparse MoE `n=9..32` across RDNA2/3/4; opt-in because low-sparsity shapes / `q8_0` can regress |
 | `0006` | Branchless IEEE-754 sign-XOR for `IQ2_XXS`, `IQ2_XS`, `IQ2_S` in `mul_mm_funcs.glsl` (matches existing `IQ3_XXS`) | RDNA4 `115/115`, RDNA3 `115/115` | `pp512` `+1.56..+1.95 %`, `pp4096` `+0.79 %`; RDNA3 `iq2_xs 128x8 n=32`: `2146.4 -> 2099.3 us` (`+2.2 %`) |
 | `0007` | Opt-in `AMD_RDNA4` `GGML_VK_MMID_L_MODE=2` (`128x64x32, WN=32`) tile for sparse MoE `MUL_MAT_ID` | RDNA4 `1780/1780` | Doubles `BM` (`64 -> 128`) for B-activation reuse while keeping `WN=32` skip |
+| `0010` | Fuse `DSV4_HC_POST(nocomb) + RMS_NORM + MUL` (`dsv4_hc_post_rms_norm_mul.comp`, `n_tokens <= 512`) | RDNA4 `30/30` (`3/3` backends) | `80` fusion sites/pass, kills `160` launches/barriers/tok: `tg128` **`149.87 -> 152.76 t/s` (`+1.93%`, `14σ`, `5/5`, max `153.00`)**, `pp512` `+0.67%`, `pp4096` `-0.02%` (flat). Note: removing `GGML_VK_DISABLE_CODEGEN=1` alone recovered **`+8.9%` `tg128`** on `Qwen4` and **`+1.97%`** on `Glimmer15` (`EXACT_MATCH`!) |
 
 ### RX 9070 XT (RDNA4, `gfx1201`) — 5-Round Interleaved A/B + Parity
 
