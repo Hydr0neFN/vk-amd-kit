@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 490" width="880" height="490" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="880" height="490" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+<text x="32" y="38" font-size="18" font-weight="700" fill="#0f172a">Patch 0005 (GGML_VK_MMVID_MAX_N): Triple-Gen RDNA Speedup vs Baseline (mn=8)</text>
+<text x="32" y="58" font-size="12" fill="#475569">Speedup &gt; 1.0x = faster; &lt; 1.0x = regression (reason 0005 defaults to 8 as opt-in). RDNA3 = 5-round interleaved medians (rdna3-pub-ab3.jsonl).</text>
+<line x1="315.0" y1="80" x2="315.0" y2="444" stroke="#e2e8f0" stroke-width="1"/>
+<text x="315.0" y="462" font-size="11" fill="#475569" text-anchor="middle">0.0×</text>
+<line x1="400.6" y1="80" x2="400.6" y2="444" stroke="#e2e8f0" stroke-width="1"/>
+<text x="400.6" y="462" font-size="11" fill="#475569" text-anchor="middle">0.5×</text>
+<line x1="486.2" y1="80" x2="486.2" y2="444" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5,4"/>
+<text x="486.2" y="462" font-size="11" fill="#475569" text-anchor="middle">1.0× (base)</text>
+<line x1="571.7" y1="80" x2="571.7" y2="444" stroke="#e2e8f0" stroke-width="1"/>
+<text x="571.7" y="462" font-size="11" fill="#475569" text-anchor="middle">1.5×</text>
+<line x1="657.3" y1="80" x2="657.3" y2="444" stroke="#e2e8f0" stroke-width="1"/>
+<text x="657.3" y="462" font-size="11" fill="#475569" text-anchor="middle">2.0×</text>
+<line x1="742.9" y1="80" x2="742.9" y2="444" stroke="#e2e8f0" stroke-width="1"/>
+<text x="742.9" y="462" font-size="11" fill="#475569" text-anchor="middle">2.5×</text>
+<rect x="24" y="89" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="107" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA4 RX 9070 XT · iq2_xs 128×8 n=32</text>
+<rect x="486.2" y="95" width="236.2" height="18" rx="4" fill="#2563eb"/>
+<text x="730.3" y="108" font-size="11.5" font-weight="700" fill="#2563eb" text-anchor="start">2.38×</text>
+<text x="774" y="108" font-size="10.5" fill="#475569">0.393 → 0.165 ms</text>
+<text x="305" y="139" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA4 RX 9070 XT · iq4_xs 128×8 n=32</text>
+<rect x="486.2" y="127" width="159.2" height="18" rx="4" fill="#2563eb"/>
+<text x="653.3" y="140" font-size="11.5" font-weight="700" fill="#2563eb" text-anchor="start">1.93×</text>
+<text x="774" y="140" font-size="10.5" fill="#475569">verified</text>
+<rect x="24" y="153" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="171" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · iq2_xs 128×8 n=32</text>
+<rect x="486.2" y="159" width="209.3" height="18" rx="4" fill="#0d9488"/>
+<text x="703.4" y="172" font-size="11.5" font-weight="700" fill="#0d9488" text-anchor="start">2.22×</text>
+<text x="774" y="172" font-size="10.5" fill="#475569">4771 → 2146 us</text>
+<text x="305" y="203" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA2 iGPU · iq2_xs 32×4 n=32 (PoC)</text>
+<rect x="486.2" y="191" width="142.1" height="18" rx="4" fill="#7c3aed"/>
+<text x="636.2" y="204" font-size="11.5" font-weight="700" fill="#7c3aed" text-anchor="start">1.83×</text>
+<text x="774" y="204" font-size="10.5" fill="#475569">16.54 → 9.05 ms</text>
+<rect x="24" y="217" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="235" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · iq4_xs 128×8 n=32</text>
+<rect x="486.2" y="223" width="87.0" height="18" rx="4" fill="#0d9488"/>
+<text x="581.1" y="236" font-size="11.5" font-weight="700" fill="#0d9488" text-anchor="start">1.51×</text>
+<text x="774" y="236" font-size="10.5" fill="#475569">4089 → 2711 us</text>
+<text x="305" y="267" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · q4_K 128×8 n=32</text>
+<rect x="486.2" y="255" width="70.4" height="18" rx="4" fill="#0d9488"/>
+<text x="564.6" y="268" font-size="11.5" font-weight="700" fill="#0d9488" text-anchor="start">1.41×</text>
+<text x="774" y="268" font-size="10.5" fill="#475569">4106 → 2909 us</text>
+<rect x="24" y="281" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="299" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · iq2_xs 32×4 n=32</text>
+<rect x="486.2" y="287" width="47.0" height="18" rx="4" fill="#0d9488"/>
+<text x="541.2" y="300" font-size="11.5" font-weight="700" fill="#0d9488" text-anchor="start">1.27×</text>
+<text x="774" y="300" font-size="10.5" fill="#475569">3125 → 2451 us</text>
+<text x="305" y="331" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · q6_K 128×8 n=32</text>
+<rect x="486.2" y="319" width="38.3" height="18" rx="4" fill="#0d9488"/>
+<text x="532.4" y="332" font-size="11.5" font-weight="700" fill="#0d9488" text-anchor="start">1.22×</text>
+<text x="774" y="332" font-size="10.5" fill="#475569">5198 → 4248 us</text>
+<rect x="24" y="345" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="363" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · q4_K 32×4 n=32 (reg)</text>
+<rect x="448.4" y="351" width="37.8" height="18" rx="4" fill="#dc2626"/>
+<text x="494.2" y="364" font-size="11.5" font-weight="700" fill="#dc2626" text-anchor="start">0.78×</text>
+<text x="774" y="364" font-size="10.5" fill="#475569">regresses</text>
+<text x="305" y="395" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · q8_0 128×8 n=32 (reg)</text>
+<rect x="420.4" y="383" width="65.8" height="18" rx="4" fill="#dc2626"/>
+<text x="494.2" y="396" font-size="11.5" font-weight="700" fill="#dc2626" text-anchor="start">0.62×</text>
+<text x="774" y="396" font-size="10.5" fill="#475569">3147 → 5111 us</text>
+<rect x="24" y="409" width="832" height="30" rx="4" fill="#f8fafc"/>
+<text x="305" y="427" font-size="12" font-weight="500" fill="#0f172a" text-anchor="end">RDNA3 760M · q8_0 32×4 n=32 (reg)</text>
+<rect x="375.7" y="415" width="110.4" height="18" rx="4" fill="#dc2626"/>
+<text x="494.2" y="428" font-size="11.5" font-weight="700" fill="#dc2626" text-anchor="start">0.35×</text>
+<text x="774" y="428" font-size="10.5" fill="#475569">severe regress</text>
+<rect x="32" y="458" width="12" height="12" rx="3" fill="#2563eb"/>
+<text x="50" y="468" font-size="11" fill="#475569">RDNA4 (gfx1201)</text>
+<rect x="217" y="458" width="12" height="12" rx="3" fill="#0d9488"/>
+<text x="235" y="468" font-size="11" fill="#475569">RDNA3 (gfx1103 RADV)</text>
+<rect x="402" y="458" width="12" height="12" rx="3" fill="#7c3aed"/>
+<text x="420" y="468" font-size="11" fill="#475569">RDNA2 (gfx1036 PoC)</text>
+<rect x="587" y="458" width="12" height="12" rx="3" fill="#dc2626"/>
+<text x="605" y="468" font-size="11" fill="#475569">Regression (<1.0×)</text>
+</svg>

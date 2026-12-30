@@ -6,6 +6,8 @@ Verified on `RX 9070 XT` (`gfx1201`, ROCm 7.2, clang 21). Raw data: [`../results
 
 ## Measured Results (`+Δ% vs Vulkan 404.1 us / max Y% real peak`)
 
+![Standalone HIP Grouped-MoE IQ2_XXS Progression on RX 9070 XT](../docs/img/hip-moe-progression.svg)
+
 Real measured `gfx1201` ceilings: FP16 WMMA `151.35 TFLOPS`, FP8 `E4M3-FN` WMMA `294.55 TFLOPS` (bias=7, max=`448.0f`, **not** MI300 FNUZ `240.0f`).
 
 | Workload | Best Kernel | Time (`us`) | TFLOPS | vs Vulkan `404.1 us` / % real peak | Correctness |

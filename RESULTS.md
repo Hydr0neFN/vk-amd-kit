@@ -86,6 +86,12 @@ Vulkan perf logger, 1 token, sum of per-op GPU times.
 
 ## Patches 0005–0007 (2026-12-30, `llama.cpp` `kit13` / `4b5d443fa`, Prefill & Speculative / Multi-Slot MoE)
 
+![RX 9070 XT 5-Minute Sustained Soak Stability](docs/img/vulkan-soak-stability.svg)
+
+![Patch 0005 Triple-Generation RDNA Speedup vs Baseline](docs/img/rdna-mmvid-3gen.svg)
+
+![Standalone HIP Grouped-MoE IQ2_XXS Progression](docs/img/hip-moe-progression.svg)
+
 Hardware ceilings (`RX 9070 XT`, `gfx1201`): GDDR6 `640 GB/s`, FP16 WMMA `194.8 TFLOPS` (`151.35 TFLOPS` measured in standalone HIP micro-kernel), FP8 WMMA `389 TFLOPS` (`294.55 TFLOPS` measured in standalone HIP micro-kernel). `Qwen4-35B-A3B` `pp512` rough compute ceiling: `~32K t/s` paper FP16 (`~26.4K t/s` weight-BW floor).
 
 | patch | what | gate | notes |
