@@ -20,6 +20,10 @@ We keep these here. They can save the next person time.
 
 **8. `GGML_VK_REPACK_IQ3=1` and `GGML_VK_FORCE_MMVQ=1` on RDNA4.** `REPACK_IQ3=1` regressed `Glimmer15` `pp512 -39.7 %` / `tg128 -20.9 %`; `FORCE_MMVQ=1` regressed `Qwen4 -2.7 %` / `Glimmer15 -5.4 %`.
 
+**9. `DSV4_HC_POST` / `DSV4_HC_PRE` `vec4` IO fast path on RDNA4 (`2026-12-30`).** Passed `30/30` (`3/3 backends`), gained `+11.1 %` on isolated `HC_POST 4096x512` (`97.8 %` of `640 GB/s`) and `+5.1 %` on `HC_PRE 4096x512`, but regressed `-7.9..-21.5 %` on tiny `n_tokens=1` shapes and measured **`-0.26 % pp512 / -0.17 % pp4096 / -0.23 % tg128`** (5-round interleaved `R2–R5`) end-to-end on `Qwen4-35B-A3B`. Rejected; real lever is cross-op `HC_POST + HC_PRE` fusion.
+
+**10. `gated_delta_net_cm.comp` `sg=32` and `V=128 + GMEM_MIRROR` on RDNA4 (`2026-12-30`).** On `RX 9070 XT` (`Vulkan0`, `maxComputeSharedMemorySize=65536 B`, NOT `32768 B` — `32768 B` was `Vulkan1` iGPU), live `Qwen4-35B-A3B` **already** runs `cm1_sg64_v64` (`146.5 vs 257.2 us` fallback, **`1.76×`** at `n=512`, **`2.08×`** at `n=1024`). Forcing `sg=32` regressed **`5–20 %`** across all shapes; `V=128` with `GMEM_MIRROR` + aliased `sh_soh` regressed **`1.7–2.6×`**. (`98/98` correctness passed across all 7 configs.)
+
 ## Measurement traps
 
 Each of these gave us a wrong number once.
