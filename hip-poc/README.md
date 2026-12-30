@@ -11,13 +11,16 @@ Real measured `gfx1201` ceilings: FP16 WMMA `151.35 TFLOPS`, FP8 `E4M3-FN` WMMA 
 | Workload | Best Kernel | Time (`us`) | TFLOPS | vs Vulkan `404.1 us` / % real peak | Correctness |
 |---|---|---:|---:|---|---|
 | **`b=512` FP8 kernel (`100r`)** | **`v8_tok_w4m2n2_bk2_c2_p0`** | **`180.87`** | **`47.49`** | **`+123.4%` (`2.23×`) / max `16.1%`** | `cos 0.999681` |
-| **`b=512` FP8 kernel (`soak5`)** | **`v8_tok_w2m2n2_bk2_c2_p0`** | **`190.60`** (`±0.88`) | **`45.07`** | **`+112.0%` (`2.12×`) / max `15.3%`** | `cos 0.999681` |
+| **`b=512` FP8 kernel (`soak5`)** | **`v9_w2m2n4_ng`** (`BM=64, 8.4 KB`) | **`189.14`** (`±4.62`) | **`45.42`** | **`+113.6%` (`2.14×`) / max `15.4%`** | `cos 0.999681` |
 | **`b=512` FP8 e2e (`soak5`)** | **`v8_fp8_n2_bk2_c2_e2e`** | **`204.20`** (`±4.73`) | **`42.07`** | **`+97.9%` (`1.98×`) / max `14.3%`** | `cos 0.999681` |
 | **`b=512` FP8 `k32` (`soak5`)** | **`v8_k32_w4m2n2_bk2_c2_p0`** | **`226.90`** (`±0.76`) | **`37.86`** | **`+78.1%` (`1.78×`) / max `12.9%`** | `cos 0.999707` |
 | **`b=512` FP16 kernel (`soak5`)** | **`v8_f16_n3_bk2_c2_ng`** | **`361.43`** (`±3.75`) | **`23.77`** | **`+11.8%` (`1.12×`) / max `15.7%`** | `cos 0.99999994` |
-| **`b=4096` FP8 kernel (`soak5`)** | **`v8_fp8_n4_bk2_c2`** | **`747.13`** (`±0.30`) | **`91.98`** | **`6.73× vs v0` / max `31.2%`** | `cos 0.999675` |
+| **`b=4096` FP8 kernel (`100r`)** | **`v8_w4m2n4_ng`** | **`715.48`** | **`96.05`** | **`7.03× vs v0` / max `32.6%`** | `cos 0.999675` |
+| **`b=4096` FP8 kernel (`soak5`)** | **`v9_w2m2n4_ng`** (`BM=64, 8.4 KB`) | **`735.16`** (`±1.98`) | **`93.48`** | **`6.84× vs v0` / max `31.7%`** | `cos 0.999675` |
 | **`b=4096` FP16 kernel (`soak5`)** | **`v8_f16_n3_bk2_c2_ng`** | **`1493.87`** | **`46.00`** | **`3.69× vs v0` / max `30.4%`** | `cos 0.99999994` |
 | `gfx1036` FMA PoC (`b=64`) | `v3_fma_fallback` | `50797.57` | `0.02` | functional PoC | `cos 1.00000000` |
+
+*`v9` final check (`../results/round15_v9_results.jsonl`, `0` VGPR spills) gained `+3.1%` (`b=512`) and `+1.6%` (`b=4096`) over `v8`, reaching `84.9%` of the measured `wmma_only` ceiling (`113.14 TF`) — stopped cleanly at `< 5%` margin. `NT=6/8` spill `8`/`76` VGPRs.*
 
 *Key `v8` wins (raw [`../results/round14_hip_v7_results.jsonl`](../results/round14_hip_v7_results.jsonl), `0` VGPR spills, `10×` outlier stress PASS): transposed `Y = X * W^T` (zero `__shfl(db)`, coalesced 64 B writes), full-rate `__umul24`, and split branchless `uint4` copy (`COPY_MODE=2`, `ROW_STRIDE=132`, `IB_STAGE=2`). Prior `v5`/`v6` results kept in `round13_hip_moe_results.jsonl`.*
 
