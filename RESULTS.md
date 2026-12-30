@@ -84,7 +84,7 @@ Vulkan perf logger, 1 token, sum of per-op GPU times.
 - IQ MUL_MAT_ID mat-vecs run at 26-52 % (latency or dequant bound, not bandwidth bound).
 - So kernel retunes on this model give about 0.5 % each end to end.
 
-## Patches 0005–0007 (2026-12-30, `llama.cpp` `kit13` / `4b5d443fa`, Prefill & Speculative / Multi-Slot MoE)
+## Patches 0005–0007 (2026-12-30, `llama.cpp` local `kit13` build on `b13605`, Prefill & Speculative / Multi-Slot MoE)
 
 ![RX 9070 XT 5-Minute Sustained Soak Stability](docs/img/vulkan-soak-stability.svg)
 
@@ -99,7 +99,7 @@ Hardware ceilings (`RX 9070 XT`, `gfx1201`): GDDR6 `640 GB/s`, FP16 WMMA `194.8 
 | `0005` | `GGML_VK_MMVID_MAX_N` env knob (default `8`, strict `strtol > 0`) at `ggml-vulkan.cpp:11144` (`b13605` `:10828`) | RDNA4 `1780/1780`, RDNA3 `57/57` | Fixes `ids->ne[1] <= 8` cliff for sparse MoE `n=9..32` across RDNA2/3/4; opt-in because low-sparsity shapes / `q8_0` can regress |
 | `0006` | Branchless IEEE-754 sign-XOR for `IQ2_XXS`, `IQ2_XS`, `IQ2_S` in `mul_mm_funcs.glsl` (matches existing `IQ3_XXS`) | RDNA4 `115/115`, RDNA3 `115/115` | `pp512` `+1.56..+1.95 %`, `pp4096` `+0.79 %`; RDNA3 `iq2_xs 128x8 n=32`: `2146.4 -> 2099.3 us` (`+2.2 %`) |
 | `0007` | Opt-in `AMD_RDNA4` `GGML_VK_MMID_L_MODE=2` (`128x64x32, WN=32`) tile for sparse MoE `MUL_MAT_ID` | RDNA4 `1780/1780` | Doubles `BM` (`64 -> 128`) for B-activation reuse while keeping `WN=32` skip |
-| `0010` | Fuse `DSV4_HC_POST(nocomb) + RMS_NORM + MUL` (`dsv4_hc_post_rms_norm_mul.comp`, `n_tokens <= 512`) | RDNA4 `30/30` (`3/3` backends) | `80` fusion sites/pass, kills `160` launches/barriers/tok: `tg128` **`149.87 -> 152.76 t/s` (`+1.93%`, `14σ`, `5/5`, max `153.00`)**, `pp512` `+0.67%`, `pp4096` `-0.02%` (flat). Note: removing `GGML_VK_DISABLE_CODEGEN=1` alone recovered **`+8.9%` `tg128`** on `Qwen4` and **`+1.97%`** on `Glimmer15` (`EXACT_MATCH`!) |
+| `0010` | Fuse `DSV4_HC_POST(nocomb) + RMS_NORM + MUL` (`dsv4_hc_post_rms_norm_mul.comp`, `n_tokens <= 512`) | RDNA4 `30/30` (`3/3` backends, `test-backend-ops` only; greedy parity not confirmed, see below) | `80` fusion sites/pass, kills `160` launches/barriers/tok: `tg128` **`149.87 -> 152.76 t/s` (`+1.93%`, `14σ`, `5/5`, max `153.00`)**, `pp512` `+0.67%`, `pp4096` `-0.02%` (flat). Note: removing `GGML_VK_DISABLE_CODEGEN=1` alone recovered **`+8.9%` `tg128`** on `Qwen4` and **`+1.97%`** on `Glimmer15` (`EXACT_MATCH`!) |
 
 ### RX 9070 XT (RDNA4, `gfx1201`) — 5-Round Interleaved A/B + Parity
 
@@ -107,10 +107,22 @@ Env: `GGML_VK_SUBALLOCATION_BLOCK_SIZE=268435456`, Power Plan `Gaming (Valorant)
 
 | test (`Qwen4-35B-A3B-UD-IQ2_XXS`) | baseline (`r2–r6` med ± sd) | tuned (`0005+0006+0007`, `-ub 1024`, `mn=20`, `lmode=2`) | delta / % paper FP16 max |
 |---|---:|---:|---|
-| `pp512` t/s | `4412.5` (`4407.3 ± 13.1`, w/ `0006`; stock `4327.6`) | **`4616.8` (`4617.0 ± 8.1`)** | **`+4.63 %` vs `0006` / `+6.7 %` vs stock / max `14.4 %`** |
-| `pp4096` t/s | `4351.1` (`4350.7 ± 1.3`, w/ `0006`; stock `3659.8`) | **`4832.6` (`4830.4 ± 9.6`)** | **`+11.06 %` vs `0006` / `+32.0 %` vs stock / max `15.1 %`** |
+| `pp512` t/s | `4412.5` (`4407.3 ± 13.1`, w/ `0006`) | **`4616.8` (`4617.0 ± 8.1`)** | **`+4.63 %` vs `0006`** |
+| `pp4096` t/s | `4351.1` (`4350.7 ± 1.3`, w/ `0006`) | **`4832.6` (`4830.4 ± 9.6`)** | **`+11.06 %` vs `0006`** |
 | `tg128` t/s | `151.69` (`151.66 ± 0.11`) | `151.53` (`151.44 ± 0.19`) | `-0.11 %` (flat) |
 | Greedy parity (`temp=0, seed=42, n=200`) | `ggml-vulkan.orig.dll` | patched | **`772/772` chars exact match** (`sha256 c7633f39f5f0f0eb`) |
+
+**Correction (2026-12-30):** this table used to give `+32.0 %` `pp4096` and `+6.7 %` `pp512` against stock. The `pp4096` stock value `3659.8` came from the first `llama-bench` run of a session, marked as a cold run in its own log, and did not reproduce. Re-measurement: 6 interleaved rounds, first dropped, `-r 3`, build `92cfb2d23`, raw data `results/rebench.jsonl` and `results/rebench_stock.jsonl`. Unpatched at `-ub 512` gave the same result with `MMVID_MAX_N` `8`, `24` and unset.
+
+| config | `-ub` | `pp512` | `pp4096` | `tg128` |
+|---|---:|---:|---:|---:|
+| unpatched (`S512`) | 512 | 4329.2 | 4208.8 | 151.1 |
+| unpatched (`S1024`) | 1024 | 4331.0 | 4499.2 | 151.0 |
+| `0005`–`0007` (`T7`) | 1024 | 4634.6 | 4718.4 | 150.9 |
+| `0005`+`0007`+`0010` (`T10`) | 1024 | 4660.4 | 4717.2 | 153.9 |
+| `T10` with `GGML_VK_DISABLE_CODEGEN=1` | 1024 | 4549.6 | 4608.2 | 142.9 |
+
+Separate session, same day, medians of 3 rounds after warmup: official b13023 gave `pp512` 3952.5, `pp4096` 4015.9, `tg128` 136.3; `T10` gave 4663.4, 4723.1, 154.1 (`+18.0 %`, `+17.6 %`, `+13.1 %`).
 
 ### RX 9070 XT — 5-Minute Sustained Soaks & Apples-to-Apples 4-Slot Control
 
@@ -121,8 +133,10 @@ Env: `GGML_VK_SUBALLOCATION_BLOCK_SIZE=268435456`, Power Plan `Gaming (Valorant)
   - Baseline (`mn=8, ub=512, l=0`, 13 batches / 153 s): median **`195.98 t/s`** (`201.92 ± 15.77`, `acc 0.657`, VRAM `13.05–13.06 GB`).
   - Tuned (`mn=20, ub=1024, l=2`, 30 batches / 303 s): median **`240.00 t/s`** (`243.79 ± 18.67`, `acc 0.682`, min1 `229.6 ->` min5 `243.1 ->` min6 `270.4`, max `279.8`, VRAM `13.65–13.67 GB`).
   - Gain: **`+22.46 %` median (`+20.74 %` mean, `+0.025` acc)**.
-- **Load & switch latency** (`results/phase2_latency.jsonl`): `--load-mode none` beats `mmap` (`Qwen4` `9.18 s` vs `10.28 s`, `+12.0 %`); switch `Qwen4 -> Glimmer15` `23.16 s`, `Glimmer15 -> Qwen4` `15.71 s` (`10.6 s` warm); cold `8K` TTFT `Qwen4 2.09 s` vs `Glimmer15 6.73 s` (`3.22x`), cache-hit `8K` TTFT `72.0 ms` (`Qwen4`) / `101.3 ms` (`Glimmer15`).
-- **`Glimmer15-30B-IQ3_XXS` + `DFlash d=3` (`mn=24`)**: `80.50 t/s` (`+70.0 %` vs `47.35` nospec, `max 93.4 %` of 50.7 t/s BW ceiling).
+- **Load & switch latency** (`results/phase2_latency.jsonl`): one run each: `Qwen4` loaded in `9.18 s` with `--load-mode none` and `10.28 s` with `mmap`; `Glimmer15` from `D:` showed the reverse (`mmap` `12.25 s`, `none` `22.05 s`); switch `Qwen4 -> Glimmer15` `23.16 s`, `Glimmer15 -> Qwen4` `15.71 s` (`10.6 s` warm); cold `8K` TTFT `Qwen4 2.09 s` vs `Glimmer15 6.73 s` (`3.22x`), cache-hit `8K` TTFT `72.0 ms` (`Qwen4`) / `101.3 ms` (`Glimmer15`).
+- **`Glimmer15-30B-IQ3_XXS` + `DFlash d=3` (`mn=24`)**: `80.50 t/s` with drafting against `47.35` without (`93.4 %` of the 50.7 t/s bandwidth ceiling refers to the `47.35` run); `0005` itself adds `+1.1 %` (`79.63 -> 80.50`).
+
+An earlier greedy parity run during `0010` development diverged at token 4, and there is no parity run for the final patch, so treat `0010` as experimental (`30/30` covers `test-backend-ops` only).
 
 ### Triple-Generation RDNA `0005` (`GGML_VK_MMVID_MAX_N`) Results
 

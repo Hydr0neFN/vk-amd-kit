@@ -6,7 +6,7 @@ We want results from other AMD GPUs. Use these steps to bring up a new GPU.
 
 1. Clone llama.cpp and check out `4fd791031`.
 2. Build it with Vulkan (see [docs/build.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md)). This is the base build.
-3. Make a second tree at the same commit. Apply the patches: `git am /path/to/vk-amd-kit/patches/*.patch`. Build it the same way. This is the test build.
+3. Make a second tree at the same commit. Apply the patches: `git am /path/to/vk-amd-kit/patches/000[1-4]-*.patch` (patches `0005` and later target `b13605`, see the README). Build it the same way. This is the test build.
 
 ## 2. Check correctness
 

@@ -22,7 +22,7 @@ Real measured `gfx1201` ceilings: FP16 WMMA `151.35 TFLOPS`, FP8 `E4M3-FN` WMMA 
 | **`b=4096` FP16 kernel (`soak5`)** | **`v8_f16_n3_bk2_c2_ng`** | **`1493.87`** | **`46.00`** | **`3.69× vs v0` / max `30.4%`** | `cos 0.99999994` |
 | `gfx1036` FMA PoC (`b=64`) | `v3_fma_fallback` | `50797.57` | `0.02` | functional PoC | `cos 1.00000000` |
 
-*`v9` final check (`../results/round15_v9_results.jsonl`, `0` VGPR spills) gained `+3.1%` (`b=512`) and `+1.6%` (`b=4096`) over `v8`, reaching `84.9%` of the measured `wmma_only` ceiling (`113.14 TF`) — stopped cleanly at `< 5%` margin. `NT=6/8` spill `8`/`76` VGPRs.*
+*`v9` final check (`../results/round15_v9_results.jsonl`, `0` VGPR spills) gained `+3.1%` (`b=512`) (inside the run-to-run sd of `4.6`–`4.8 us`) and `+1.6%` (`b=4096`) over `v8`. The `84.9%` of the measured `wmma_only` ceiling (`113.14 TF`, a `b=512` probe) is the `v8` 100-round `b=4096` run (`96.05 TF`); the `v9` run above is `82.6%` — stopped cleanly at `< 5%` margin. `NT=6/8` spill `8`/`76` VGPRs.*
 
 *Key `v8` wins (raw [`../results/round14_hip_v7_results.jsonl`](../results/round14_hip_v7_results.jsonl), `0` VGPR spills, `10×` outlier stress PASS): transposed `Y = X * W^T` (zero `__shfl(db)`, coalesced 64 B writes), full-rate `__umul24`, and split branchless `uint4` copy (`COPY_MODE=2`, `ROW_STRIDE=132`, `IB_STAGE=2`). Prior `v5`/`v6` results kept in `round13_hip_moe_results.jsonl`.*
 
@@ -37,6 +37,7 @@ Real measured `gfx1201` ceilings: FP16 WMMA `151.35 TFLOPS`, FP8 `E4M3-FN` WMMA 
 ```sh
 hipcc -O3 --offload-arch=gfx1201 moe_iq2xxs_grouped_v5.cpp -o moe_v5 && ./moe_v5
 hipcc -O3 --offload-arch=gfx1201 moe_iq2xxs_grouped_v6.cpp -o moe_v6 && ./moe_v6
+# v8 and v9 sources are in this folder; their exact build flags are not recorded here
 ```
 
 Verified `gfx1201` builtins used (clang 21 / ROCm 7.2):
