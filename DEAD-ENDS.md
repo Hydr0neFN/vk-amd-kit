@@ -30,6 +30,8 @@ Each of these gave us a wrong number once.
 
 **Missing `GGML_VK_SUBALLOCATION_BLOCK_SIZE`.** On the 16 GB card with this model, the model spills to shared memory (152 -> 86 t/s). This is not a VRAM leak. Set the variable for every Vulkan bench.
 
+**`GGML_VK_DISABLE_CODEGEN=1` on `Qwen4-35B-A3B` (`RX 9070 XT`, `2026-12-30`).** Silently cut `tg128` by **`-8.9 %`** (`149.87 -> 137.59 t/s`), `pp512` by **`-4.5 %`** (`4597.8 -> 4401.4 t/s`), and `pp4096` by **`-2.6 %`** (`4826.7 -> 4703.7 t/s`). Check whether codegen is actually required before leaving this env var enabled.
+
 **Perf logger and low CPU priority.** `GGML_VK_PERF_LOGGER=1` and Idle or BelowNormal CPU priority cut tg128 to 61-73 t/s. Never time with the logger on or at low priority.
 
 **Cold first row in `llama-batched-bench`.** With `-npl 1,2,4,8` in one process, the first row of each new batch size is cold (79 vs 145 t/s at npl 1). Repeat each npl and drop the first row.
