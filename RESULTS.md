@@ -84,7 +84,7 @@ Vulkan perf logger, 1 token, sum of per-op GPU times.
 - IQ MUL_MAT_ID mat-vecs run at 26-52 % (latency or dequant bound, not bandwidth bound).
 - So kernel retunes on this model give about 0.5 % each end to end.
 
-## Patches 0005–0007 (2026-12-30, `llama.cpp` local `kit13` build on `b13605`, Prefill & Speculative / Multi-Slot MoE)
+## Patches 0005–0007 (2026-12-30, `llama.cpp` local `kit13` build `92cfb2d23`; the patches also apply to `b13605`, Prefill & Speculative / Multi-Slot MoE)
 
 ![RX 9070 XT 5-Minute Sustained Soak Stability](docs/img/vulkan-soak-stability.svg)
 
@@ -112,7 +112,7 @@ Env: `GGML_VK_SUBALLOCATION_BLOCK_SIZE=268435456`, Power Plan `Gaming (Valorant)
 | `tg128` t/s | `151.69` (`151.66 ± 0.11`) | `151.53` (`151.44 ± 0.19`) | `-0.11 %` (flat) |
 | Greedy parity (`temp=0, seed=42, n=200`) | `ggml-vulkan.orig.dll` | patched | **`772/772` chars exact match** (`sha256 c7633f39f5f0f0eb`) |
 
-**Correction (2026-12-30):** this table used to give `+32.0 %` `pp4096` and `+6.7 %` `pp512` against stock. The `pp4096` stock value `3659.8` came from the first `llama-bench` run of a session, marked as a cold run in its own log, and did not reproduce. Re-measurement: 6 interleaved rounds, first dropped, `-r 3`, build `92cfb2d23`, raw data `results/rebench.jsonl` and `results/rebench_stock.jsonl`. Unpatched at `-ub 512` gave the same result with `MMVID_MAX_N` `8`, `24` and unset.
+**Correction (2026-12-30):** this table used to give `+32.0 %` `pp4096` and `+6.7 %` `pp512` against stock. The `pp4096` stock value `3659.8` came from the first `llama-bench` run of a session (`sd` `105`; the run log marked only its `pp512` cell as cold) and did not reproduce, also not in a later cold test. Re-measurement: 6 interleaved rounds, first dropped, `-r 3`, build `92cfb2d23`, raw data `results/rebench.jsonl` and `results/rebench_stock.jsonl`. Unpatched at `-ub 512` gave the same result with `MMVID_MAX_N` `8`, `24` and unset.
 
 | config | `-ub` | `pp512` | `pp4096` | `tg128` |
 |---|---:|---:|---:|---:|
@@ -122,7 +122,7 @@ Env: `GGML_VK_SUBALLOCATION_BLOCK_SIZE=268435456`, Power Plan `Gaming (Valorant)
 | `0005`+`0007`+`0010` (`T10`) | 1024 | 4660.4 | 4717.2 | 153.9 |
 | `T10` with `GGML_VK_DISABLE_CODEGEN=1` | 1024 | 4549.6 | 4608.2 | 142.9 |
 
-Separate session, same day, medians of 3 rounds after warmup: official b13023 gave `pp512` 3952.5, `pp4096` 4015.9, `tg128` 136.3; `T10` gave 4663.4, 4723.1, 154.1 (`+18.0 %`, `+17.6 %`, `+13.1 %`).
+Separate session, same day, medians of 3 rounds after warmup: official b13023 gave `pp512` 3952.5, `pp4096` 4015.9, `tg128` 136.3; `T10` gave 4663.4, 4723.1, 154.1 (`+18.0 %`, `+17.6 %`, `+13.1 %`). The `-ub` value of the official run was not recorded, and `kit13` also carries local non-upstream commits.
 
 ### RX 9070 XT — 5-Minute Sustained Soaks & Apples-to-Apples 4-Slot Control
 
@@ -133,7 +133,7 @@ Separate session, same day, medians of 3 rounds after warmup: official b13023 ga
   - Baseline (`mn=8, ub=512, l=0`, 13 batches / 153 s): median **`195.98 t/s`** (`201.92 ± 15.77`, `acc 0.657`, VRAM `13.05–13.06 GB`).
   - Tuned (`mn=20, ub=1024, l=2`, 30 batches / 303 s): median **`240.00 t/s`** (`243.79 ± 18.67`, `acc 0.682`, min1 `229.6 ->` min5 `243.1 ->` min6 `270.4`, max `279.8`, VRAM `13.65–13.67 GB`).
   - Gain: **`+22.46 %` median (`+20.74 %` mean, `+0.025` acc)**.
-- **Load & switch latency** (`results/phase2_latency.jsonl`): one run each: `Qwen4` loaded in `9.18 s` with `--load-mode none` and `10.28 s` with `mmap`; `Glimmer15` from `D:` showed the reverse (`mmap` `12.25 s`, `none` `22.05 s`); switch `Qwen4 -> Glimmer15` `23.16 s`, `Glimmer15 -> Qwen4` `15.71 s` (`10.6 s` warm); cold `8K` TTFT `Qwen4 2.09 s` vs `Glimmer15 6.73 s` (`3.22x`), cache-hit `8K` TTFT `72.0 ms` (`Qwen4`) / `101.3 ms` (`Glimmer15`).
+- **Load & switch latency** (`results/phase2_latency.jsonl`): one run each: `Qwen4` loaded in `9.18 s` with `--load-mode none` and `10.28 s` with `mmap`; switch `Qwen4 -> Glimmer15` `23.16 s`, `Glimmer15 -> Qwen4` `15.71 s` (`10.6 s` warm); cold `8K` TTFT `Qwen4 2.09 s` vs `Glimmer15 6.73 s` (`3.22x`), cache-hit `8K` TTFT `72.0 ms` (`Qwen4`) / `101.3 ms` (`Glimmer15`).
 - **`Glimmer15-30B-IQ3_XXS` + `DFlash d=3` (`mn=24`)**: `80.50 t/s` with drafting against `47.35` without (`93.4 %` of the 50.7 t/s bandwidth ceiling refers to the `47.35` run); `0005` itself adds `+1.1 %` (`79.63 -> 80.50`).
 
 An earlier greedy parity run during `0010` development diverged at token 4, and there is no parity run for the final patch, so treat `0010` as experimental (`30/30` covers `test-backend-ops` only).
